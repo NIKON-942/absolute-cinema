@@ -185,7 +185,7 @@ export const uk: Record<string, string> = {
 
   // ---- підписки: словник ----
   'tier.basic': 'Базовий',
-  'tier.plus': 'Плюс',
+  'tier.plus': 'Стандарт',
   'tier.premium': 'Преміум',
   'sub.period.monthly': 'Щомісячна',
   'sub.period.yearly': 'Річна',
@@ -292,7 +292,7 @@ export const uk: Record<string, string> = {
   'plans.features.plus.2': 'Full HD-якість відео 1080p',
   'plans.features.plus.3': 'Одночасно на 2 пристроях',
   'plans.features.plus.4': 'Скасувати можна будь-коли',
-  'plans.features.premium.1': 'Усе з тарифу «Плюс»',
+  'plans.features.premium.1': 'Усе з тарифу «Стандарт»',
   'plans.features.premium.2': 'Full HD-якість відео 1080p',
   'plans.features.premium.3': 'Одночасно на 4 пристроях',
   'plans.features.premium.4': 'Пріоритетна підтримка',

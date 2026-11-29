@@ -185,7 +185,7 @@ export const en: Record<string, string> = {
 
   // ---- subscription vocabulary ----
   'tier.basic': 'Basic',
-  'tier.plus': 'Plus',
+  'tier.plus': 'Standard',
   'tier.premium': 'Premium',
   'sub.period.monthly': 'Monthly',
   'sub.period.yearly': 'Yearly',
@@ -292,7 +292,7 @@ export const en: Record<string, string> = {
   'plans.features.plus.2': 'Full HD 1080p video quality',
   'plans.features.plus.3': 'Watch on 2 devices at a time',
   'plans.features.plus.4': 'Cancel anytime',
-  'plans.features.premium.1': 'Everything in Plus',
+  'plans.features.premium.1': 'Everything in Standard',
   'plans.features.premium.2': 'Full HD 1080p video quality',
   'plans.features.premium.3': 'Watch on 4 devices at a time',
   'plans.features.premium.4': 'Priority support',
