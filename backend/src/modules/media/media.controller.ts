@@ -248,8 +248,8 @@ export class MediaController {
       throw new BadRequestException('deviceId query parameter is required');
     }
     const tier =
-      ((req.user as { activeSubscription?: { tier?: SubscriptionTierEnum } })
-        .activeSubscription?.tier ?? SubscriptionTierEnum.BASIC);
+      ((req.user as { activeSubscription?: { plan?: { tier?: SubscriptionTierEnum } } })
+        .activeSubscription?.plan?.tier ?? SubscriptionTierEnum.BASIC);
     const limits = await this.planLimits.limitsFor(tier);
 
     const requested = validQuality(quality);

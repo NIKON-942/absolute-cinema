@@ -96,7 +96,7 @@ export class DevicesService {
       order: { endsAt: 'DESC' },
     });
     if (active && (!active.endsAt || active.endsAt.getTime() > Date.now())) {
-      return active.tier;
+      return active.plan.tier;
     }
     return null;
   }

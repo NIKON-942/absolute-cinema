@@ -30,6 +30,7 @@ export interface SerializedUser {
   hasActiveSubscription: boolean;
   activeSubscription: {
     id: number;
+    planId: number;
     tier: string;
     period: string;
     status: string;
@@ -93,7 +94,8 @@ export class UsersService {
       activeSubscription: activeSubscription
         ? {
             id: activeSubscription.id,
-            tier: activeSubscription.tier,
+            planId: activeSubscription.planId,
+            tier: activeSubscription.plan.tier,
             period: activeSubscription.period,
             status: activeSubscription.status,
             startsAt: activeSubscription.startsAt?.toISOString() ?? null,

@@ -3,6 +3,7 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -10,13 +11,14 @@ import {
 import {
   SubscriptionPeriodEnum,
   SubscriptionStatusEnum,
-  SubscriptionTierEnum,
   UserEntity,
 } from '../../users/user.entity';
+import { SubscriptionPlanEntity } from './subscription-plan.entity';
 
 /** Table subscriptions: what plan a user bought and until when. */
 @Entity('subscriptions')
 @Index('idx_subscription_user_status', ['userId', 'status'])
+@Index('idx_subscription_plan', ['planId'])
 export class SubscriptionEntity {
   @PrimaryGeneratedColumn()
   id: number;
@@ -24,8 +26,9 @@ export class SubscriptionEntity {
   @Column()
   userId: number;
 
-  @Column({ type: 'enum', enum: SubscriptionTierEnum })
-  tier: SubscriptionTierEnum;
+  /** Тариф підписки: посилання на subscription_plans.id (рівень tier береться з плану). */
+  @Column()
+  planId: number;
 
   @Column({ type: 'enum', enum: SubscriptionPeriodEnum })
   period: SubscriptionPeriodEnum;
@@ -54,4 +57,9 @@ export class SubscriptionEntity {
 
   @ManyToOne(() => UserEntity)
   user: UserEntity;
+
+  /** Завантажується разом з підпискою, бо ліміти і рівень тарифу потрібні майже всюди. */
+  @ManyToOne(() => SubscriptionPlanEntity, { eager: true, nullable: false })
+  @JoinColumn({ foreignKeyConstraintName: 'FK_subscriptions_plan' })
+  plan: SubscriptionPlanEntity;
 }

@@ -109,6 +109,20 @@ before(async () => {
 after(async () => { if (db.isInitialized) await db.destroy(); });
 const newUser = async () => (await auth.register({ email: `${randomUUID()}@example.com`, name: 'Test viewer', password: 'abcdefgh' })).user;
 
+test('device_sessions and subscriptions are linked by foreign keys to users and plans', async () => {
+  const fk = await db.query(`SELECT conname, confdeltype FROM pg_constraint WHERE conname IN ('FK_device_sessions_user', 'FK_subscriptions_plan')`);
+  assert.deepEqual(Object.fromEntries(fk.map(row => [row.conname, row.confdeltype])), { FK_device_sessions_user: 'c', FK_subscriptions_plan: 'a' });
+  assert.equal((await db.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'subscriptions' AND column_name = 'tier'`)).length, 0);
+  const user = await newUser();
+  await db.query('INSERT INTO device_sessions (user_id, device_id) VALUES ($1, $2)', [user.id, 'fk-device']);
+  await assert.rejects(db.query('INSERT INTO device_sessions (user_id, device_id) VALUES ($1, $2)', [2147483000, 'fk-orphan']));
+  await assert.rejects(db.query(`INSERT INTO subscriptions (user_id, plan_id, period) VALUES ($1, 2147483000, 'monthly')`, [user.id]));
+  // сесії пристроїв зникають разом з користувачем навіть без явного видалення
+  await db.query('DELETE FROM subscriptions WHERE user_id = $1', [user.id]);
+  await db.query('DELETE FROM users WHERE id = $1', [user.id]);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM device_sessions WHERE user_id = $1', [user.id]))[0].n, 0);
+});
+
 test('administrative permissions validate actor and target and forbid self-management', async () => {
   const make = role => repo(UserEntity).save({ email: randomUUID() + '@example.com', name: 'Permission fixture', role });
   const admin = await make('admin'), peer = await make('admin'), viewer = await make('viewer');
@@ -589,7 +603,7 @@ test('HTTP metadata validation, multipart relations and playback guards work thr
     const jsonHeaders = { ...viewerHeaders, 'Content-Type': 'application/json' };
     assert.equal((await fetch(base + path, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } })).status, 401);
     assert.equal((await request(path, { method: 'POST', body, headers: jsonHeaders })).status, 403);
-    await repo(SubscriptionEntity).save({ userId: viewer.id, tier: 'basic', period: 'monthly', status: 'active', startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 86400000) });
+    await repo(SubscriptionEntity).save({ userId: viewer.id, planId: (await repo(SubscriptionPlanEntity).findOneByOrFail({ tier: 'basic' })).id, period: 'monthly', status: 'active', startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 86400000) });
     await mkdir(VIDEOS_DIR, { recursive: true }); await writeFile(join(VIDEOS_DIR, videoFilename), Buffer.alloc(100, 1));
     await repo(MovieEntity).update(movie.id, { video480: videoFilename });
     const stream = '/media/' + movie.id + '/stream?quality=480p&deviceId=requirements-device';
@@ -713,7 +727,7 @@ test('movie visibility protects every public route and preserves data when repub
     await media.setRating(movie.id, viewer.id, 8);
     await media.saveProgress(movie.id, viewer.id, 45, 120);
     await media.setRating(seed.id, recommendationViewer.id, 9);
-    await repo(SubscriptionEntity).save({ userId: viewer.id, tier: 'basic', period: 'monthly', status: 'active', startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 86400000) });
+    await repo(SubscriptionEntity).save({ userId: viewer.id, planId: (await repo(SubscriptionPlanEntity).findOneByOrFail({ tier: 'basic' })).id, period: 'monthly', status: 'active', startsAt: new Date(Date.now() - 60000), endsAt: new Date(Date.now() + 86400000) });
     await app.listen(0, '127.0.0.1');
     const base = 'http://127.0.0.1:' + app.getHttpServer().address().port + '/api';
     const request = (path, options = {}) => fetch(base + path, options);

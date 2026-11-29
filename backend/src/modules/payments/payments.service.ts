@@ -122,7 +122,7 @@ export class PaymentsService {
     const quote = await this.refundQuote(this.txRepo.manager, userId);
     return {
       active: Boolean(quote),
-      current: quote ? { tier: quote.subscription.tier, period: quote.subscription.period, endsAt: quote.subscription.endsAt?.toISOString() ?? null } : null,
+      current: quote ? { tier: quote.subscription.plan.tier, period: quote.subscription.period, endsAt: quote.subscription.endsAt?.toISOString() ?? null } : null,
       refund: quote?.refund ? { amount: quote.refund.amount, currency: quote.refund.currency, remainingDays: quote.refund.remainingDays } : null,
       newPrice: Number(period === SubscriptionPeriodEnum.MONTHLY ? plan.monthlyPrice : plan.yearlyPrice),
       currency: plan.currency,
@@ -189,7 +189,7 @@ export class PaymentsService {
       }
       await em.update(PaymentTransactionEntity, { userId, status: TransactionStatusEnum.PENDING }, { status: TransactionStatusEnum.CANCELLED, cancellationReason: 'superseded' });
       await em.update(SubscriptionEntity, { userId, status: SubscriptionStatusEnum.PENDING }, { status: SubscriptionStatusEnum.CANCELLED });
-      const subscription = await em.save(SubscriptionEntity, em.create(SubscriptionEntity, { userId, tier, period, status: SubscriptionStatusEnum.PENDING }));
+      const subscription = await em.save(SubscriptionEntity, em.create(SubscriptionEntity, { userId, planId: plan.id, period, status: SubscriptionStatusEnum.PENDING }));
       const sessionId = randomUUID();
       const amount = period === SubscriptionPeriodEnum.MONTHLY ? plan.monthlyPrice : plan.yearlyPrice;
       const tx = await em.save(PaymentTransactionEntity, em.create(PaymentTransactionEntity, {
@@ -391,7 +391,7 @@ export class PaymentsService {
       if (await em.existsBy(PaymentTransactionEntity, { sessionId: key })) return;
       const sub = await em.findOneByOrFail(SubscriptionEntity, { id: owner.id });
       await em.save(PaymentTransactionEntity, em.create(PaymentTransactionEntity, { sessionId: key, userId: sub.userId,
-        subscriptionId: sub.id, tier: sub.tier, period: sub.period, amount: (invoice.amount_paid / 100).toFixed(2),
+        subscriptionId: sub.id, tier: sub.plan.tier, period: sub.period, amount: (invoice.amount_paid / 100).toFixed(2),
         currency: invoice.currency, status: TransactionStatusEnum.PAID }));
       if (external.status === 'canceled' || sub.status === SubscriptionStatusEnum.CANCELLED) return;
       const periodEnd = Math.max(...invoice.lines.data.filter(line => line.parent?.type === 'subscription_item_details').map(line => line.period.end));
