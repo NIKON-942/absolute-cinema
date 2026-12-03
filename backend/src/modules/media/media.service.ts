@@ -133,16 +133,16 @@ export class MediaService {
       qb.andWhere('EXISTS (SELECT 1 FROM movie_genres mg JOIN genres g ON g.id = mg.genres_id WHERE mg.movies_id = movie.id AND g.name = :genre)', { genre: filters.genre });
     }
     if (filters.year && /^\d{4}$/.test(filters.year)) {
-      qb.andWhere('movie.year = :year', { year: parseInt(filters.year, 10) });
+      qb.andWhere('movie.year = :year', { year: Number.parseInt(filters.year, 10) });
     }
     if (filters.yearFrom && /^\d{4}$/.test(filters.yearFrom)) {
       qb.andWhere('movie.year >= :yearFrom', {
-        yearFrom: parseInt(filters.yearFrom, 10),
+        yearFrom: Number.parseInt(filters.yearFrom, 10),
       });
     }
     if (filters.yearTo && /^\d{4}$/.test(filters.yearTo)) {
       qb.andWhere('movie.year <= :yearTo', {
-        yearTo: parseInt(filters.yearTo, 10),
+        yearTo: Number.parseInt(filters.yearTo, 10),
       });
     }
     if (filters.country) {
@@ -466,13 +466,13 @@ export class MediaService {
       }
       if (match[1] === '') {
         // Suffix form "bytes=-N" → the FINAL N bytes, not the first ones.
-        const suffixLength = parseInt(match[2], 10);
+        const suffixLength = Number.parseInt(match[2], 10);
         start = Math.max(0, size - suffixLength);
         end = size - 1;
       } else {
-        start = parseInt(match[1], 10);
+        start = Number.parseInt(match[1], 10);
         end = match[2]
-          ? Math.min(parseInt(match[2], 10), size - 1)
+          ? Math.min(Number.parseInt(match[2], 10), size - 1)
           : size - 1;
         if (end < start) {
           res.status(416).setHeader('Content-Range', `bytes */${size}`);

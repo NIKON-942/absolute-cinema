@@ -73,7 +73,7 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
 
-  const port = parseInt(process.env.PORT ?? '4000', 10);
+  const port = Number.parseInt(process.env.PORT ?? '4000', 10);
   await app.listen(port);
   // Large chunks may take several minutes on a slow connection.
   app.getHttpServer().requestTimeout = 15 * 60 * 1000;

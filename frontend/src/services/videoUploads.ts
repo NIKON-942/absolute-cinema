@@ -10,7 +10,7 @@ export interface UploadSession {
   chunkSize: number; expiresAt: string; error?: string; job?: TranscodeJobDto;
 }
 const tus = { 'Tus-Resumable': '1.0.0' };
-const base64Hash = (hex: string) => btoa(String.fromCharCode(...hex.match(/../g)!.map(byte => parseInt(byte, 16))));
+const base64Hash = (hex: string) => btoa(String.fromCharCode(...hex.match(/../g)!.map(byte => Number.parseInt(byte, 16))));
 export const videoUploads = {
   list: (signal: AbortSignal) => api.get<UploadSession[]>('/media/uploads', { signal }).then(r => r.data),
   status: (id: string, signal?: AbortSignal) => api.get<UploadSession>(`/media/uploads/${id}`, { signal }).then(r => r.data),

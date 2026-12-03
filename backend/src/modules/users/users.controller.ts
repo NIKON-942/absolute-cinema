@@ -96,8 +96,8 @@ export class UsersController {
   ) {
     return this.usersService.list(
       search,
-      Math.max(1, parseInt(page, 10) || 1),
-      Math.min(100, Math.max(1, parseInt(limit, 10) || 20)),
+      Math.max(1, Number.parseInt(page, 10) || 1),
+      Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20)),
     );
   }
 

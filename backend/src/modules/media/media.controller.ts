@@ -84,8 +84,8 @@ export class MediaController {
       country,
       ageRating,
       sort,
-      page: Math.max(1, parseInt(page, 10) || 1),
-      limit: Math.min(50, Math.max(1, parseInt(limit, 10) || 20)),
+      page: Math.max(1, Number.parseInt(page, 10) || 1),
+      limit: Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 20)),
     }, currentUser(req)?.id);
   }
 

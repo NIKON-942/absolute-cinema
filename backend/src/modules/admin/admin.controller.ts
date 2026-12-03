@@ -14,7 +14,7 @@ export class AdminController {
   /** GET /admin/analytics?days=30 (days from 1 to 730). */
   @Get('analytics')
   analytics(@Query('days') days = '30') {
-    const d = Math.min(730, Math.max(1, parseInt(days, 10) || 30));
+    const d = Math.min(730, Math.max(1, Number.parseInt(days, 10) || 30));
     return this.adminService.analytics(d);
   }
 }
