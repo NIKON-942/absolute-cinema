@@ -92,7 +92,7 @@ export const uk: Record<string, string> = {
   // ---- головна ----
   'home.featured': 'Рекомендуємо',
   'home.watchNow': 'Дивитися',
-  'home.moreInfo': 'Детальніше',
+  'home.moreInfo': 'Про фільм',
   'home.continueWatching': 'Продовжити перегляд',
   'home.recommendedForYou': 'Рекомендуємо вам',
   'home.recommendedTitle': 'Персональні рекомендації',
@@ -101,6 +101,7 @@ export const uk: Record<string, string> = {
   'home.newReleases': 'Новинки',
 
   // ---- каталог ----
+  'catalog.results': 'Результати',
   'catalog.title': 'Каталог фільмів',
   'catalog.foundCount': 'Знайдено фільмів: {count}',
   'catalog.search': 'Пошук',

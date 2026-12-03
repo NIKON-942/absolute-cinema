@@ -2,6 +2,11 @@
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy no-referrer
+        # Browsers apply HSTS only to HTTPS responses.
+        Strict-Transport-Security "max-age=31536000"
+        X-Frame-Options DENY
+        # Keeps popups such as external sign-in or payment pages working.
+        Cross-Origin-Opener-Policy same-origin-allow-popups
         -Server
     }
 
@@ -17,6 +22,8 @@
 
     handle {
         root * /srv
+        # The hash allows the theme script in index.html. check-public-pages.mjs verifies it.
+        header Content-Security-Policy "script-src 'self' 'sha256-4TZ0Xj0DRfK19UUKUxmUFnc7ELvrWmpH9Va2IhbtO34='; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         encode zstd gzip
         @assets path /assets/*
         header @assets Cache-Control "public, max-age=31536000, immutable"
