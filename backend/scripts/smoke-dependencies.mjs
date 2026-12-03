@@ -48,10 +48,14 @@ if (checkImages || checkVideo) {
     const create = new FormData();
     create.set('title', 'CI Dependency Upload');
     create.set('year', '2026');
-    create.set('file', new Blob([poster], { type: 'image/png' }), 'poster.png');
+    // Movie posters are re-encoded, so this upload needs an image that really decodes.
+    const { default: sharp } = await import('sharp');
+    const moviePoster = await sharp({ create: { width: 2, height: 3, channels: 3, background: '#000' } }).png().toBuffer();
+    create.set('file', new Blob([moviePoster], { type: 'image/png' }), 'poster.png');
     const movie = await (await request('/media', { method: 'POST', headers, body: create })).json();
     assert.ok(movie.id);
     const movieId = encodeURIComponent(movie.id);
+    assert.match(movie.posterUrl, /\.webp$/);
     // server-relative image address -> API path with a safely encoded file name
     const posterPath = (url) => `/media/posters/${encodeURIComponent(url.split('/').pop())}`;
     const initialJob = await (await request(`/media/${movieId}/transcode`, { headers })).json();

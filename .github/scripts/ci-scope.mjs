@@ -20,7 +20,7 @@ export function classifyChanges(paths, { eventName = 'push', baseRef = '', ref =
     || /^backend\/scripts\/(review-regressions\.test|smoke-stripe)\.mjs$/.test(path)
     || /^frontend\/src\/(services\/paymentsService\.ts|pages\/(SubscriptionPlans|MockCheckout|Profile)\.tsx|utils\/plans\.ts)$/.test(path));
   const uploads = full || code.some(path => /^backend\/src\/(modules\/(media|users)\/|common\/)/.test(path)
-    || /^backend\/scripts\/(uploads\.test|movie-posters\.test|smoke-dependencies)\.mjs$/.test(path)
+    || /^backend\/scripts\/(uploads\.test|movie-posters\.test|poster-conversion\.test|smoke-dependencies)\.mjs$/.test(path)
     || /^frontend\/src\/(services\/(uploadManager|videoUploads|mediaService|usersService)\.ts|components\/(ImageField|UploadPanel|TranscodeProgress)\.tsx|context\/UploadContext\.tsx|workers\/|utils\/upload\.ts|pages\/(AdminPanel|Profile)\.tsx)/.test(path)
     || path === 'frontend/scripts/upload-metrics.test.mjs');
   const video = full || code.some(path => /^backend\/src\/modules\/media\/(transcode\.service\.ts|media-processing\.ts|remote-source\.ts|media\.service\.ts|media\.constants\.ts|media\.module\.ts|entities\/movie\.entity\.ts)$/.test(path)

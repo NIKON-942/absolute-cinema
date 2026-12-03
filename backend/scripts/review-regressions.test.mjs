@@ -576,12 +576,13 @@ test('HTTP metadata validation, multipart relations and playback guards work thr
     assert.equal((await request('/media/genres', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '   ' }) })).status, 400);
     genre = await media.createGenre('HTTP-' + randomUUID());
     const form = new FormData(); form.set('title', 'HTTP-' + randomUUID()); form.set('year', '2026'); form.set('genreIds', JSON.stringify([genre.id]));
-    form.set('file', new Blob([Buffer.from([137,80,78,71,13,10,26,10])], { type: 'image/png' }), 'poster.png');
+    const image = await require('sharp')({ create: { width: 2, height: 3, channels: 3, background: '#000' } }).png().toBuffer();
+    form.set('file', new Blob([image], { type: 'image/png' }), 'poster.png');
     const created = await request('/media', { method: 'POST', body: form });
     assert.equal(created.status, 201, await created.clone().text()); movie = await created.json();
     assert.deepEqual(movie.genres.map(g => g.id), [genre.id]);
     const poster = await request(movie.posterUrl.replace('/api', ''));
-    assert.equal(poster.status, 200); assert.equal((await poster.arrayBuffer()).byteLength, 8);
+    assert.equal(poster.status, 200); assert.equal(poster.headers.get('content-type'), 'image/webp');
     for (let i = 0; i < 2; i++) {
       const metadata = new FormData();
       metadata.set('posterUrl', movie.posterUrl);
@@ -593,7 +594,7 @@ test('HTTP metadata validation, multipart relations and playback guards work thr
       assert.equal((await request(movie.posterUrl.replace('/api', ''))).status, 200);
     }
     const invalid = new FormData(); invalid.set('title', 'Must not change'); invalid.set('actorIds', '[2147483647]');
-    invalid.set('file', new Blob([Buffer.from([137,80,78,71,13,10,26,10])], { type: 'image/png' }), 'poster.png');
+    invalid.set('file', new Blob([image], { type: 'image/png' }), 'poster.png');
     assert.equal((await request('/media/' + movie.id, { method: 'PATCH', body: invalid })).status, 400);
     assert.equal((await media.getMovie(movie.id)).title, movie.title);
     assert.equal((await request('/media?genreIds=' + genre.id)).status, 200);
