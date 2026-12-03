@@ -1,10 +1,9 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
-# bcrypt can fall back to a native build on ARM.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
 COPY backend/package*.json ./
-RUN npm ci --no-audit --no-fund
+# No dependency scripts run during install. bcrypt ships prebuilt binaries
+# (including linux-arm64), so it needs neither its install script nor a compiler.
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY backend/tsconfig.json ./
 COPY backend/src ./src
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund

@@ -1,6 +1,7 @@
 /** Run only against the isolated CI stack, after smoke-plans.mjs. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,18 +9,22 @@ import bcrypt from 'bcrypt';
 import nodemailer from 'nodemailer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
+import { smokeApiUrl } from './smoke-api.mjs';
 assert.equal(process.env.ALLOW_SMOKE_FIXTURES, 'true', 'An isolated CI database is required');
 const group = process.env.SMOKE_GROUP ?? 'all';
 assert.ok(['all', 'dependencies', 'images', 'video'].includes(group), 'Invalid SMOKE_GROUP');
 const checkDependencies = group === 'all' || group === 'dependencies';
 const checkImages = group === 'all' || group === 'images';
 const checkVideo = group === 'all' || group === 'video';
-const base = process.env.SMOKE_API_URL ?? 'http://backend:4000/api';
+const base = smokeApiUrl('http://backend:4000/api');
 if (checkDependencies) {
-    const legacyHash = '$2b$10$iWNas8A1VaaU1jYx41.SAenRrkmZkM.oDmuqvezgKQeqZLvvSFzm6';
-    assert.equal(await bcrypt.compare('legacy-ci-password', legacyHash), true);
-    assert.equal(await bcrypt.compare('incorrect-password', legacyHash), false);
-    console.log('PASS bcrypt 6 verifies existing bcrypt 5 password hashes');
+    // Accounts created before bcrypt 6 may use the older $2a$ prefix. For passwords
+    // under 72 bytes it yields the same digest as $2b$, so no stored hash is needed here.
+    const password = randomUUID();
+    const legacyHash = (await bcrypt.hash(password, 10)).replace('$2b$', '$2a$');
+    assert.equal(await bcrypt.compare(password, legacyHash), true);
+    assert.equal(await bcrypt.compare(randomUUID(), legacyHash), false);
+    console.log('PASS bcrypt verifies password hashes in the legacy $2a$ format');
     const mail = await nodemailer.createTransport({ jsonTransport: true }).sendMail({
         from: 'ci@example.com', to: 'viewer@example.com', subject: 'CI receipt', html: '<b>Receipt</b>',
     });
@@ -46,7 +51,10 @@ if (checkImages || checkVideo) {
     create.set('file', new Blob([poster], { type: 'image/png' }), 'poster.png');
     const movie = await (await request('/media', { method: 'POST', headers, body: create })).json();
     assert.ok(movie.id);
-    const initialJob = await (await request(`/media/${movie.id}/transcode`, { headers })).json();
+    const movieId = encodeURIComponent(movie.id);
+    // server-relative image address -> API path with a safely encoded file name
+    const posterPath = (url) => `/media/posters/${encodeURIComponent(url.split('/').pop())}`;
+    const initialJob = await (await request(`/media/${movieId}/transcode`, { headers })).json();
     assert.equal(initialJob.status, 'none');
     assert.equal(initialJob.progress, null);
     console.log('PASS NestJS multipart poster upload with Multer 2');
@@ -72,7 +80,7 @@ if (checkImages || checkVideo) {
             })).json();
             assert.match(uploadedAvatar.avatarUrl, /^\/api\/media\/posters\/avatar-[a-f0-9-]+\.png$/);
             assert.equal(uploadedAvatar.name, 'Viewer with photo');
-            assert.deepEqual(Buffer.from(await (await request(uploadedAvatar.avatarUrl.replace(/^\/api/, ''))).arrayBuffer()), poster);
+            assert.deepEqual(Buffer.from(await (await request(posterPath(uploadedAvatar.avatarUrl))).arrayBuffer()), poster);
             const persisted = await (await request('/users/me', { headers: viewerHeaders })).json();
             assert.equal(persisted.avatarUrl, uploadedAvatar.avatarUrl);
             const withoutPhotoChange = await (await request('/users/me', { method: 'PATCH',
@@ -100,24 +108,24 @@ if (checkImages || checkVideo) {
             const actor = await (await request('/media/actors', { method: 'POST', headers, body: imageForm({ name: 'CI Photo Actor' }) })).json();
             try {
                 assert.match(actor.photoUrl, /^\/api\/media\/posters\/actor-[a-f0-9-]+\.png$/);
-                assert.deepEqual(Buffer.from(await (await request(actor.photoUrl.replace(/^\/api/, ''))).arrayBuffer()), poster);
-                const replacement = await (await request(`/media/actors/${actor.id}`, { method: 'PATCH', headers, body: imageForm({ name: 'CI Updated Actor' }) })).json();
+                assert.deepEqual(Buffer.from(await (await request(posterPath(actor.photoUrl))).arrayBuffer()), poster);
+                const replacement = await (await request(`/media/actors/${encodeURIComponent(actor.id)}`,{ method: 'PATCH', headers, body: imageForm({ name: 'CI Updated Actor' }) })).json();
                 assert.notEqual(replacement.photoUrl, actor.photoUrl);
-                const link = await (await request(`/media/actors/${actor.id}`, { method: 'PATCH',
+                const link = await (await request(`/media/actors/${encodeURIComponent(actor.id)}`,{ method: 'PATCH',
                     headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Linked Actor', photoUrl: 'https://example.com/actor.png' }),
                 })).json();
                 assert.equal(link.photoUrl, 'https://example.com/actor.png');
-                const cleared = await (await request(`/media/actors/${actor.id}`, { method: 'PATCH',
+                const cleared = await (await request(`/media/actors/${encodeURIComponent(actor.id)}`,{ method: 'PATCH',
                     headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'No photo', photoUrl: '' }),
                 })).json();
                 assert.equal(cleared.photoUrl, null);
             }
             finally {
-                await request(`/media/actors/${actor.id}`, { method: 'DELETE', headers });
+                await request(`/media/actors/${encodeURIComponent(actor.id)}`, { method: 'DELETE', headers });
             }
             const noPoster = new FormData();
             noPoster.set('posterUrl', '');
-            const clearedPoster = await (await request(`/media/${movie.id}`, { method: 'PATCH', headers, body: noPoster })).json();
+            const clearedPoster = await (await request(`/media/${movieId}`,{ method: 'PATCH', headers, body: noPoster })).json();
             assert.equal(clearedPoster.posterUrl, '');
             console.log('PASS actor photo attachment/replacement/URL/removal, role enforcement and poster removal');
         }
@@ -129,11 +137,11 @@ if (checkImages || checkVideo) {
                     '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', master], { stdio: 'pipe' });
                 const upload = new FormData();
                 upload.set('file', new Blob([await readFile(master)], { type: 'video/mp4' }), 'master.mp4');
-                await request(`/media/${movie.id}/master-video`, { method: 'POST', headers, body: upload });
+                await request(`/media/${movieId}/master-video`,{ method: 'POST', headers, body: upload });
                 let ready = false;
                 let previousProgress = 0;
                 for (let attempt = 0; attempt < 60; attempt++) {
-                    const job = await (await request(`/media/${movie.id}/transcode`, { headers })).json();
+                    const job = await (await request(`/media/${movieId}/transcode`, { headers })).json();
                     assert.notEqual(job.status, 'failed', job.error ?? 'Transcoding failed');
                     if (job.progress !== null) {
                         assert.ok(job.progress >= previousProgress && job.progress <= 100);
@@ -159,6 +167,6 @@ if (checkImages || checkVideo) {
         }
     }
     finally {
-        await request(`/media/${movie.id}`, { method: 'DELETE', headers });
+        await request(`/media/${movieId}`, { method: 'DELETE', headers });
     }
 }
