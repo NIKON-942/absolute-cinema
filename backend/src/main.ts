@@ -1,11 +1,14 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { clientOrigins } from './config/configuration';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 
+// optional OpenTelemetry tracing, turned on by an env variable
 async function bootstrapTracing(): Promise<void> {
   const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
   if (!endpoint) return;
@@ -35,10 +38,11 @@ async function bootstrapTracing(): Promise<void> {
   }
 }
 
+// starts the API: global pipes, filters, CORS, Swagger and listening on the port
 async function bootstrap(): Promise<void> {
   await bootstrapTracing();
 
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.enableShutdownHooks();
   app.setGlobalPrefix('api');
 
@@ -56,9 +60,11 @@ async function bootstrap(): Promise<void> {
     );
   }
 
+  // Behind a reverse proxy (Caddy) req.ip must be the real client for rate limiting.
+  if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
   app.enableCors({
     exposedHeaders: ['Location', 'Upload-Offset', 'Upload-Length', 'Tus-Resumable', 'Tus-Version', 'Tus-Extension', 'Tus-Checksum-Algorithm', 'Tus-Max-Size'],
-    origin: process.env.CLIENT_URL?.split(',') ?? ['http://localhost:5173'],
+    origin: clientOrigins(),
     credentials: true,
   });
   app.useGlobalPipes(
@@ -67,11 +73,11 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
 
-  const port = parseInt(process.env.PORT ?? '4000', 10);
+  const port = Number.parseInt(process.env.PORT ?? '4000', 10);
   await app.listen(port);
   // Large chunks may take several minutes on a slow connection.
   app.getHttpServer().requestTimeout = 15 * 60 * 1000;
   console.log(`AbsoluteCinema API listening on http://localhost:${port}/api`);
 }
 
-bootstrap();
+void bootstrap();

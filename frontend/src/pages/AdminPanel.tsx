@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Clapperboard, CreditCard, Play, Star, TriangleAlert, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Clapperboard, CreditCard, Eye, EyeOff, Play, Star, TriangleAlert, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import type { FormEvent } from 'react';
@@ -12,12 +12,14 @@ import { mediaService } from '@/services/mediaService';
 import type { MovieUpsertPayload } from '@/services/mediaService';
 import { usersService } from '@/services/usersService';
 import { adminService } from '@/services/adminService';
+import type { MovieVisibility } from '@/services/adminService';
 import { errorStatusKey, extractServerMessage } from '@/services/api';
 import { AdminTable } from '@/components/AdminTable';
 import type { Column } from '@/components/AdminTable';
-import { Modal } from '@/components/Modal';
+import { focusOnMount, Modal } from '@/components/Modal';
 import { AutoTextarea } from '@/components/AutoTextarea';
 import { ImageField } from '@/components/ImageField';
+import { DictionaryPicker, useMovieDictionary } from '@/components/DictionaryPicker';
 import { ProgressBar, TranscodeProgress } from '@/components/TranscodeProgress';
 import { LoadingBlock } from '@/components/Spinner';
 import { EmptyState } from '@/components/EmptyState';
@@ -26,8 +28,6 @@ import { resolveMediaUrl } from '@/utils/url';
 import type {
   ActorDto,
   AnalyticsDto,
-  CountryDto,
-  DirectorDto,
   GenreDto,
   MovieDto,
   Paginated,
@@ -36,6 +36,7 @@ import type {
   UserDto,
 } from '@/types';
 
+// rows per page in tables
 const PAGE_SIZE = 10;
 const ANALYTICS_INTERVALS = [7, 30, 90, 365];
 
@@ -50,8 +51,10 @@ const dangerBtn =
   'cursor-pointer rounded-lg bg-cinema-danger px-4 py-2 text-sm font-bold text-white transition hover:bg-cinema-danger/90 disabled:cursor-default disabled:opacity-60';
 
 type Tab = 'movies' | 'genres' | 'actors' | 'countries' | 'directors' | 'users' | 'analytics';
+// tabs of the admin panel
 const TABS: Tab[] = ['movies', 'genres', 'actors', 'countries', 'directors', 'users', 'analytics'];
 
+/** Admin panel with tabs: movies, genres, actors, countries, directors, users and analytics. */
 export default function AdminPanel() {
   const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>('movies');
@@ -118,6 +121,7 @@ interface ConfirmState {
   action: () => Promise<void>;
 }
 
+// window 'Are you sure?' for delete actions
 function ConfirmDialog({ state, onClose, busy }: { state: ConfirmState | null; onClose: () => void; busy: boolean }) {
   const { t } = useLanguage();
   return (
@@ -180,6 +184,7 @@ const emptyMovieForm: MovieFormState = {
   file: null,
 };
 
+/** Movies tab: table with search, create/edit form, video upload, hide/show and delete. */
 function MoviesTab() {
   const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -192,13 +197,20 @@ function MoviesTab() {
   const debouncedSearch = useDebounce(search, 400);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Paginated<MovieDto> | null>(null);
+  const [visibility, setVisibility] = useState<MovieVisibility>('all');
+  const [visibilityBusy, setVisibilityBusy] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
-  const [genres, setGenres] = useState<GenreDto[]>([]);
-  const [actors, setActors] = useState<ActorDto[]>([]);
-  const [countries, setCountries] = useState<CountryDto[]>([]);
-  const [directors, setDirectors] = useState<DirectorDto[]>([]);
+  const genreDictionary = useMovieDictionary(mediaService.genres, mediaService.createGenre);
+  const actorDictionary = useMovieDictionary(mediaService.actors, mediaService.createActor);
+  const countryDictionary = useMovieDictionary(mediaService.countries, mediaService.createCountry);
+  const directorDictionary = useMovieDictionary(mediaService.directors, mediaService.createDirector);
+  const genres = genreDictionary.items;
+  const actors = actorDictionary.items;
+  const countries = countryDictionary.items;
+  const directors = directorDictionary.items;
+  const [dictionaryBusy, setDictionaryBusy] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<MovieDto | null>(null);
@@ -218,21 +230,14 @@ function MoviesTab() {
   const reload = (p = page) => {
     setLoading(true);
     setLoadError(false);
-    mediaService
-      .list({ search: debouncedSearch.trim() || undefined, page: p, limit: PAGE_SIZE })
+    adminService
+      .movies({ search: debouncedSearch.trim() || undefined, page: p, limit: PAGE_SIZE, visibility })
       .then(setData)
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   };
 
-  useEffect(reload, [debouncedSearch, page]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    mediaService.genres().then(setGenres).catch(() => undefined);
-    mediaService.actors().then(setActors).catch(() => undefined);
-    mediaService.countries().then(setCountries).catch(() => undefined);
-    mediaService.directors().then(setDirectors).catch(() => undefined);
-  }, []);
+  useEffect(reload, [debouncedSearch, page, visibility]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openCreate = () => {
     setEditing(null);
@@ -271,7 +276,7 @@ function MoviesTab() {
     if (!requestedMovie || !/^[1-9]\d*$/.test(requestedMovie) || !Number.isSafeInteger(id)) return;
     let cancelled = false;
     // Load by ID: the uploaded movie may be outside the current table page/filter.
-    mediaService.getById(id).then(movie => {
+    adminService.movie(id).then(movie => {
       if (!cancelled) openEdit(movie);
     }).catch(error => {
       if (!cancelled) errorToast(extractServerMessage(error) ?? t(errorStatusKey(error)));
@@ -301,6 +306,7 @@ function MoviesTab() {
 
   const submitForm = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || dictionaryBusy) return;
     if (form.file && (form.file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(form.file.name))) {
       setFormError(t('admin.movies.posterHint'));
       return;
@@ -376,7 +382,7 @@ function MoviesTab() {
       }
     } catch (err) {
       if (savedMovie && masterFile) setFormError(t('admin.movies.uploadFailedSaved'));
-      errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
+      errorToast(extractServerMessage(err, t) ?? t(errorStatusKey(err)));
     } finally {
       setSaving(false);
     }
@@ -402,6 +408,20 @@ function MoviesTab() {
     });
   };
 
+  const changeVisibility = async (movie: MovieDto) => {
+    setVisibilityBusy(movie.id);
+    try {
+      const updated = await adminService.setMovieVisibility(movie.id, !movie.isHidden);
+      setData(prev => prev ? { ...prev, items: prev.items.map(item => item.id === updated.id ? updated : item) } : prev);
+      success(t(updated.isHidden ? 'admin.movies.hiddenSuccess' : 'admin.movies.publishedSuccess'));
+      reload();
+    } catch (err) {
+      errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
+    } finally {
+      setVisibilityBusy(null);
+    }
+  };
+
   // Poll visible jobs even after the movie form is closed.
   const processingIds = [...new Set([
     ...(data?.items ?? []).filter(m => m.transcodeStatus === 'processing').map(m => m.id),
@@ -421,7 +441,7 @@ function MoviesTab() {
         const terminal = job.status === 'ready' || job.status === 'failed';
         const signature = `${job.status}:${job.qualities.join(',')}`;
         if ((terminal || job.qualities.length > 0) && synced.get(job.movieId) !== signature) {
-          const updated = await mediaService.getById(job.movieId);
+          const updated = await adminService.movie(job.movieId);
           if (cancelled) return;
           synced.set(job.movieId, signature);
           setEditing(prev => prev?.id === updated.id ? updated : prev);
@@ -439,9 +459,6 @@ function MoviesTab() {
   const finishedUploads = uploadTasks.filter(task => task.phase === 'ready' || task.phase === 'failed').map(task => task.key + task.phase).join(',');
   useEffect(() => { if (finishedUploads) reload(); }, [finishedUploads]);
 
-  const toggleId = (list: number[], id: number): number[] =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-
   const columns: Column<MovieDto>[] = [
     {
       key: 'title',
@@ -456,7 +473,13 @@ function MoviesTab() {
           </div>
           <div className="min-w-0">
             <p className="truncate font-semibold text-cinema-text">{m.title}</p>
-            <p className="truncate text-xs text-cinema-muted">#{m.id}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-cinema-muted">#{m.id}</span>
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${m.isHidden ? 'bg-cinema-card text-cinema-muted' : 'bg-cinema-success/10 text-cinema-success'}`}>
+                {m.isHidden ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
+                {t(m.isHidden ? 'admin.movies.hidden' : 'admin.movies.published')}
+              </span>
+            </div>
           </div>
         </div>
       ),
@@ -516,6 +539,16 @@ function MoviesTab() {
           aria-label={t('common.search')}
         />
         <span className="flex-1 text-sm text-cinema-muted">{data ? t('catalog.foundCount', { count: data.total }) : ''}</span>
+        <select
+          value={visibility}
+          onChange={(e) => { setVisibility(e.target.value as MovieVisibility); setPage(1); }}
+          aria-label={t('admin.movies.visibility')}
+          className={`${inputClass} w-auto`}
+        >
+          <option value="all">{t('admin.movies.allVisibility')}</option>
+          <option value="published">{t('admin.movies.published')}</option>
+          <option value="hidden">{t('admin.movies.hidden')}</option>
+        </select>
         <button type="button" onClick={openCreate} className={primaryBtn} disabled={saving}>
           + {t('admin.movies.add')}
         </button>
@@ -542,6 +575,17 @@ function MoviesTab() {
             emptyMessage={t('admin.movies.empty')}
             actions={(m) => (
               <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => changeVisibility(m)}
+                  disabled={saving || visibilityBusy !== null}
+                  aria-label={t(m.isHidden ? 'admin.movies.publish' : 'admin.movies.hide')}
+                  title={t(m.isHidden ? 'admin.movies.publish' : 'admin.movies.hide')}
+                  aria-busy={visibilityBusy === m.id}
+                  className="cursor-pointer rounded-md border border-cinema-border p-1.5 text-cinema-soft transition hover:border-cinema-amber/60 hover:text-cinema-accent disabled:cursor-default disabled:opacity-50"
+                >
+                  {m.isHidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => openEdit(m)}
@@ -586,15 +630,15 @@ function MoviesTab() {
       {/* create / edit modal */}
       <Modal
         open={formOpen}
-        onClose={() => { if (!saving) setFormOpen(false); }}
+        onClose={() => { if (!saving && !dictionaryBusy) setFormOpen(false); }}
         wide
         title={editing ? t('admin.movies.editTitle') : t('admin.movies.createTitle')}
         footer={
           <>
-            <button type="button" onClick={() => setFormOpen(false)} className={ghostBtn} disabled={saving}>
+            <button type="button" onClick={() => setFormOpen(false)} className={ghostBtn} disabled={saving || dictionaryBusy}>
               {t('common.cancel')}
             </button>
-            <button type="submit" form="movie-form" className={primaryBtn} disabled={saving}>
+            <button type="submit" form="movie-form" className={primaryBtn} disabled={saving || dictionaryBusy}>
               {saving ? t('common.loading') : editing ? t('common.save') : t('common.create')}
             </button>
           </>
@@ -639,17 +683,10 @@ function MoviesTab() {
               </label>
               <input id="mf-year" type="number" min={1890} max={2100} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} className={inputClass} required />
             </div>
-            <div>
-              <label htmlFor="mf-country" className={labelClass}>
-                {t('admin.movies.country')}
-              </label>
-              <select id="mf-country" value={form.countryId} onChange={(e) => setForm({ ...form, countryId: e.target.value })} className={inputClass}>
-                <option value="">—</option>
-                {countries.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
+            <DictionaryPicker id="mf-country" label={t('admin.movies.country')} dictionary={countryDictionary}
+              selected={form.countryId ? [Number(form.countryId)] : []}
+              onChange={ids => setForm(previous => ({ ...previous, countryId: ids[0] == null ? '' : String(ids[0]) }))}
+              disabled={saving || dictionaryBusy} onBusyChange={setDictionaryBusy} />
             <div>
               <label htmlFor="mf-age" className={labelClass}>
                 {t('admin.movies.ageRating')}
@@ -678,15 +715,10 @@ function MoviesTab() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="mf-director" className={labelClass}>
-                {t('admin.movies.director')}
-              </label>
-              <select id="mf-director" value={form.directorId} onChange={(e) => setForm({ ...form, directorId: e.target.value })} className={inputClass}>
-                <option value="">—</option>
-                {directors.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </div>
+            <DictionaryPicker id="mf-director" label={t('admin.movies.director')} dictionary={directorDictionary}
+              selected={form.directorId ? [Number(form.directorId)] : []}
+              onChange={ids => setForm(previous => ({ ...previous, directorId: ids[0] == null ? '' : String(ids[0]) }))}
+              disabled={saving || dictionaryBusy} onBusyChange={setDictionaryBusy} />
             <div>
               <label htmlFor="mf-trailer" className={labelClass}>
                 {t('admin.movies.trailerUrl')}
@@ -709,46 +741,12 @@ function MoviesTab() {
             <p className="mt-1 text-xs text-cinema-muted">{t('admin.movies.keywordsHint')}</p>
           </div>
 
-          {/* genres multi-select */}
-          <div>
-            <span className={labelClass}>{t('admin.movies.genres')}</span>
-            <div className="flex flex-wrap gap-2">
-              {genres.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => setForm({ ...form, genreIds: toggleId(form.genreIds, g.id) })}
-                  aria-pressed={form.genreIds.includes(g.id)}
-                  className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                    form.genreIds.includes(g.id)
-                      ? 'border-cinema-amber bg-cinema-amber/15 text-cinema-accent'
-                      : 'border-cinema-border text-cinema-soft hover:border-cinema-amber/50'
-                  }`}
-                >
-                  {g.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* actors multi-select */}
-          <div>
-            <span className={labelClass}>{t('admin.movies.actors')}</span>
-            <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-cinema-border bg-cinema-black/40 p-2">
-              {actors.map((a) => (
-                <label key={a.id} className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-cinema-soft transition hover:bg-cinema-card">
-                  <input
-                    type="checkbox"
-                    checked={form.actorIds.includes(a.id)}
-                    onChange={() => setForm({ ...form, actorIds: toggleId(form.actorIds, a.id) })}
-                    className="h-4 w-4 accent-cinema-amber"
-                  />
-                  {a.name}
-                </label>
-              ))}
-              {actors.length === 0 && <p className="px-2 py-1 text-xs text-cinema-muted">{t('admin.actors.empty')}</p>}
-            </div>
-          </div>
+          <DictionaryPicker id="mf-genres" label={t('admin.movies.genres')} dictionary={genreDictionary} multiple
+            selected={form.genreIds} onChange={genreIds => setForm(previous => ({ ...previous, genreIds }))}
+            disabled={saving || dictionaryBusy} onBusyChange={setDictionaryBusy} />
+          <DictionaryPicker id="mf-actors" label={t('admin.movies.actors')} dictionary={actorDictionary} multiple
+            selected={form.actorIds} onChange={actorIds => setForm(previous => ({ ...previous, actorIds }))}
+            disabled={saving || dictionaryBusy} onBusyChange={setDictionaryBusy} />
 
           {/* poster upload or direct URL (FR-29) */}
           <ImageField id="movie-poster" label={t('admin.movies.poster')} portrait
@@ -978,7 +976,7 @@ function GenresTab() {
           <label htmlFor="genre-name" className={labelClass}>
             {t('admin.genres.name')}
           </label>
-          <input id="genre-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+          <input id="genre-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
         </form>
       </Modal>
 
@@ -995,6 +993,7 @@ interface DictionaryRow {
   name: string;
 }
 
+/** Same CRUD tab for simple lists (countries and directors). */
 function DictionaryTab({
   i18nPrefix,
   load,
@@ -1145,7 +1144,7 @@ function DictionaryTab({
           <label htmlFor="dict-name" className={labelClass}>
             {t(`${i18nPrefix}.name`)}
           </label>
-          <input id="dict-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+          <input id="dict-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
         </form>
       </Modal>
 
@@ -1318,7 +1317,7 @@ function ActorsTab() {
             <label htmlFor="actor-name" className={labelClass}>
               {t('admin.actors.name')}
             </label>
-            <input id="actor-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+            <input id="actor-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
           </div>
           <ImageField id="actor-photo" label={t('admin.actors.photo')} value={photoUrl} file={photoFile}
             onFileChange={setPhotoFile} onUrlChange={setPhotoUrl} disabled={saving} />
@@ -1360,14 +1359,27 @@ function UsersTab() {
   const updateRow = (updated: UserDto) =>
     setData((prev) => (prev ? { ...prev, items: prev.items.map((u) => (u.id === updated.id ? updated : u)) } : prev));
 
-  const changeRole = async (u: UserDto, role: Role) => {
-    try {
-      const updated = await usersService.changeRole(u.id, role);
-      updateRow(updated);
-      success(t('admin.users.roleChanged'));
-    } catch (err) {
-      errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
-    }
+  const canManageUser = (u: UserDto) => me?.id !== u.id && (me?.role === 'head_admin' || u.role === 'viewer');
+  const roleLabel = (role: Role) => t(role === 'head_admin' ? 'admin.users.roleHeadAdmin' : role === 'admin' ? 'admin.users.roleAdmin' : 'admin.users.roleViewer');
+  const changeRole = (u: UserDto, role: Role) => {
+    if (role === u.role) return;
+    setConfirmState({
+      title: t('admin.users.role'),
+      message: t('admin.users.roleConfirm', { name: u.name, role: roleLabel(role) }),
+      action: async () => {
+        setConfirmBusy(true);
+        try {
+          const updated = await usersService.changeRole(u.id, role);
+          updateRow(updated);
+          success(t('admin.users.roleChanged'));
+          setConfirmState(null);
+        } catch (err) {
+          errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
+        } finally {
+          setConfirmBusy(false);
+        }
+      },
+    });
   };
 
   const setBlocked = async (u: UserDto, isBlocked: boolean) => {
@@ -1387,8 +1399,9 @@ function UsersTab() {
       action: async () => {
         setConfirmBusy(true);
         try {
-          await usersService.remove(u.id);
+          const { warnings } = await usersService.remove(u.id);
           success(t('admin.users.deleted'));
+          if (warnings.includes('stripe_cancel_failed')) errorToast(t('admin.users.stripeCancelFailed'));
           setConfirmState(null);
           reload();
         } catch (err) {
@@ -1429,18 +1442,19 @@ function UsersTab() {
     {
       key: 'role',
       label: t('admin.users.role'),
-      render: (u) => (
+      render: (u) => me?.role === 'head_admin' ? (
         <select
           value={u.role}
-          disabled={me?.id === u.id}
+          disabled={me?.id === u.id || confirmBusy}
           onChange={(e) => void changeRole(u, e.target.value as Role)}
           aria-label={t('admin.users.role')}
           className="cursor-pointer rounded-md border border-cinema-border bg-cinema-black/60 px-2 py-1 text-xs font-semibold text-cinema-soft accent-cinema-amber disabled:cursor-not-allowed disabled:opacity-50"
         >
           <option value="viewer">{t('admin.users.roleViewer')}</option>
           <option value="admin">{t('admin.users.roleAdmin')}</option>
+          <option value="head_admin">{t('admin.users.roleHeadAdmin')}</option>
         </select>
-      ),
+      ) : <span className="text-xs font-semibold text-cinema-muted">{roleLabel(u.role)}</span>,
     },
     {
       key: 'isBlocked',
@@ -1529,7 +1543,8 @@ function UsersTab() {
               <div className="flex justify-end gap-1.5">
                 <button
                   type="button"
-                  disabled={me?.id === u.id}
+                  disabled={!canManageUser(u) || confirmBusy}
+                  hidden={!canManageUser(u)}
                   onClick={() => void setBlocked(u, !u.isBlocked)}
                   className={`${ghostBtn} !px-2.5 !py-1 !text-xs`}
                 >
@@ -1537,7 +1552,8 @@ function UsersTab() {
                 </button>
                 <button
                   type="button"
-                  disabled={me?.id === u.id}
+                  disabled={!canManageUser(u) || confirmBusy}
+                  hidden={!canManageUser(u)}
                   onClick={() => removeUser(u)}
                   aria-label={t('admin.users.delete')}
                   className="cursor-pointer rounded-lg border border-cinema-border p-1.5 text-cinema-soft transition hover:border-cinema-red/60 hover:text-cinema-red disabled:cursor-default disabled:opacity-30"

@@ -23,7 +23,7 @@ const postersDir = join(root, 'storage', 'posters');
 for (const d of [mastersDir, videosDir, postersDir]) mkdirSync(d, { recursive: true });
 
 const slugify = (s) =>
-  s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const ffmpeg = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 const ffprobe = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
@@ -81,7 +81,7 @@ function posterSvg(title, [bg, accent]) {
 async function main() {
   const client = new Client({
     host: process.env.DB_HOST ?? 'localhost',
-    port: parseInt(process.env.DB_PORT ?? '5432', 10),
+    port: Number.parseInt(process.env.DB_PORT ?? '5432', 10),
     user: process.env.DB_USER ?? 'cinema',
     password: process.env.DB_PASSWORD ?? 'cinema',
     database: process.env.DB_NAME ?? 'absolutecinema',

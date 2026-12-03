@@ -1,4 +1,4 @@
-import { ArrowLeft, Clapperboard, Eye, Film, Play, Star } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Eye, Film, Play, Share2, Star } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '@/context/LanguageContext';
@@ -14,6 +14,7 @@ import { posterGradient } from '@/utils/format';
 import { resolveMediaUrl } from '@/utils/url';
 import type { MovieDto } from '@/types';
 
+/** Movie page: info, player, rating, favorites and similar movies. */
 export default function MovieDetails() {
   const { id } = useParams<{ id: string }>();
   const movieId = Number(id);
@@ -78,6 +79,7 @@ export default function MovieDetails() {
     );
   }
 
+  // guests are sent to login, others save the rating
   const handleRate = async (value: number) => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: `/movie/${movie.id}` } });
@@ -92,6 +94,7 @@ export default function MovieDetails() {
     }
   };
 
+  // removes my rating
   const handleClearRating = async () => {
     try {
       const res = await mediaService.removeRating(movie.id);
@@ -102,6 +105,7 @@ export default function MovieDetails() {
     }
   };
 
+  // add or remove the movie from favorites
   const handleFavorite = async () => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: `/movie/${movie.id}` } });
@@ -116,6 +120,7 @@ export default function MovieDetails() {
     }
   };
 
+  // copies the link of the movie to the clipboard
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(new URL(`/movie/${movie.id}`, window.location.origin).href);
@@ -161,7 +166,10 @@ export default function MovieDetails() {
                   </svg>
                   {movie.isFavorite ? t('movie.inFavorites') : t('movie.addToFavorites')}
                 </button>
-                <button type="button" onClick={handleShare} className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-cinema-border bg-cinema-panel px-6 py-3 font-semibold text-cinema-soft transition hover:border-cinema-amber/60 hover:text-cinema-accent">{t('movie.share')}</button>
+                <button type="button" onClick={handleShare} className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-cinema-border bg-cinema-panel px-6 py-3 font-semibold text-cinema-soft transition hover:border-cinema-amber/60 hover:text-cinema-accent">
+                  <Share2 size={18} aria-hidden="true" className="shrink-0" />
+                  {t('movie.share')}
+                </button>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-cinema-soft">
                 {movie.year > 0 && <span>{movie.year}</span>}

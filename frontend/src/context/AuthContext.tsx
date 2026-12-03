@@ -21,8 +21,10 @@ interface AuthContextValue {
   setUser: (user: UserDto | null) => void;
 }
 
+// context with the logged in user and login/logout functions
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** Keeps the current user and the token. The token is stored in localStorage and checked with /auth/me on start. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDto | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
@@ -102,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Refresh the session on mount when a token exists.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       const stored = localStorage.getItem(TOKEN_KEY);
       if (!stored) {
         setLoading(false);
@@ -131,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       loading,
-      isAdmin: user?.role === 'admin',
+      isAdmin: user?.role === 'admin' || user?.role === 'head_admin',
       isAuthenticated: Boolean(user),
       login,
       register,
@@ -146,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// hook to get the auth context, only inside AuthProvider
 export function useAuthContext(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuthContext must be used within AuthProvider');

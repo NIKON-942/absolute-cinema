@@ -1,6 +1,6 @@
 # <img src="frontend/public/brand/frog-head.png" alt="" width="28" height="28"> AbsoluteCinema
 
-A Video-on-Demand streaming platform: media catalog, HTTP Range video streaming, paid subscriptions (Basic / Plus / Premium), content-based recommendations, and a full admin panel — built per the specifications in [`docs/`](./docs).
+A Video-on-Demand streaming platform: media catalog, HTTP Range video streaming, paid subscriptions (Basic / Standard / Premium), content-based recommendations, and a full admin panel — built per the specifications in [`docs/`](./docs).
 
 ## Tech stack
 
@@ -80,10 +80,10 @@ Business rules implemented per `docs/6`: pending orders time out after **20 minu
 - **Catalog** — search & filters (title, multiple genres with ANY matching, year, country, age rating), sorting, pagination, favorites, 1–10 ratings.
 - **Movie page** — `/movie/:id` combines playback, metadata, trailer, cast, ratings, favorites and link sharing. Related movies appear beside the player on desktop and below the details on mobile. Guests can read the page; full-video access requires sign-in and an active subscription. Video loading starts only after pressing Play. Legacy `/watch/:id` links redirect to the movie page.
 - **Streaming** — HTTP Range requests (206 Partial Content), 480p/720p/1080p quality selection, saved watch progress, subscription-gated access. Renditions become watchable progressively while higher qualities are still transcoding — the movie page live-polls availability, plays the best ready quality, and disables not-yet-processed ones; stream requests for a missing quality degrade to the best ready rendition. Admins upload **one master video** (drag-and-drop file or URL); a background FFmpeg/ffprobe job transcodes it into every target resolution (never upscaling) and links the variants to the movie automatically.
-- **Plan enforcement** — limits are strict and server-side: Basic streams on **1 device** at up to **720p**, Plus on **2 devices** at up to **1080p**, Premium on **4 devices** (1080p, priority support). The SPA heartbeats a per-browser `deviceId` while playing; a stream request for a quality above the plan returns `402 UPGRADE_REQUIRED` (the UI shows an upgrade prompt), and one more device than allowed returns `409 DEVICE_LIMIT` (with a device manager on the profile page; idle slots auto-release after 5 minutes).
+- **Plan enforcement** — limits are strict and server-side: Basic streams on **1 device** at up to **720p**, Standard on **2 devices** at up to **1080p**, Premium on **4 devices** (1080p, priority support). The SPA heartbeats a per-browser `deviceId` while playing; a stream request for a quality above the plan returns `402 UPGRADE_REQUIRED` (the UI shows an upgrade prompt), and one more device than allowed returns `409 DEVICE_LIMIT` (with a device manager on the profile page; idle slots auto-release after 5 minutes).
 - **Recommendations** — content-based filtering over genres/director/actors/keywords weighted by your ratings & history; popular/new fallback for cold start.
-- **Subscriptions** — Basic/Plus/Premium, monthly/yearly billing, automated access control with per-tier device-count and quality ceilings.
-- **Admin** — movie and dictionary CRUD with poster & video uploads, user moderation (roles, blocking), period-based analytics. Movies reference country/director dictionary IDs; used dictionary records cannot be deleted until reassigned. Metadata and all relation IDs are validated before saving.
+- **Subscriptions** — Basic/Standard/Premium, monthly/yearly billing, automated access control with per-tier device-count and quality ceilings.
+- **Admin** — movie and dictionary CRUD with poster & video uploads, temporary movie hiding/republishing, user moderation (roles, blocking), period-based analytics. Hidden movies remain editable in the admin catalog while public lists, details and streams exclude them; hiding preserves files, favorites, ratings and viewing progress. Movies reference country/director dictionary IDs; used dictionary records cannot be deleted until reassigned. Metadata and all relation IDs are validated before saving.
 - **i18n** — English / Ukrainian with instant switching.
 - **Observability** — OpenTelemetry tracing to Jaeger.
 
@@ -116,6 +116,30 @@ absolutecinema/
 - Passwords stored as bcrypt hashes only; secrets via environment variables.
 - Card data never touches the server (Stripe-hosted checkout).
 - Watch history is scoped per user with documented retention (1 year from last activity).
+
+## Administrator roles
+
+Roles are viewer, admin and head_admin. Ordinary admins manage media, dictionaries,
+analytics and viewer moderation. Only head administrators assign roles or
+block/delete administrators. Self-management is forbidden, and concurrent
+operations preserve an active head administrator.
+
+Apply migrations and build before enabling the updated backend. On a fresh
+installation bootstrap creates the initial head administrator from INITIAL_ADMIN_EMAIL
+and INITIAL_ADMIN_PASSWORD. When no active head administrator exists, bootstrap promotes the existing,
+unblocked admin matching INITIAL_ADMIN_EMAIL without changing its password.
+Other admins keep their roles. Viewers and blocked accounts are never promoted.
+For an explicit manual assignment from the repository root:
+
+```sh
+node backend/dist/database/promote-head-admin.js --email existing-admin@example.com
+```
+
+In the production container use `node dist/database/promote-head-admin.js --email ...`.
+The command preserves credentials, rejects viewers and blocked accounts, and is
+safe to repeat. Bootstrap stops with this instruction if admins exist but none matches the
+configured email. New demo seed accounts use head_admin; existing seed accounts are not
+automatically promoted. Rolling back the role migration converts head_admin to admin.
 
 ## Oracle Cloud and CI/CD
 

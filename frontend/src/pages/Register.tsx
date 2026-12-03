@@ -17,6 +17,7 @@ interface FormErrors {
   confirm?: string;
 }
 
+/** Registration page with form validation. */
 export default function Register() {
   const { t } = useLanguage();
   const { register } = useAuth();
@@ -32,10 +33,12 @@ export default function Register() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
+  // checks name, e-mail, password and the repeated password
   const validate = (): boolean => {
     const next: FormErrors = {};
     if (!name.trim()) next.name = t('auth.validation.nameRequired');
     else if (name.trim().length < 2) next.name = t('auth.validation.nameMin');
+    else if (name.trim().length > 100) next.name = t('auth.validation.nameMax');
     if (!email.trim()) next.email = t('auth.validation.emailRequired');
     else if (!isValidEmail(email)) next.email = t('auth.validation.emailInvalid');
     if (!password) next.password = t('auth.validation.passwordRequired');
@@ -46,6 +49,7 @@ export default function Register() {
     return Object.keys(next).length === 0;
   };
 
+  // sends the registration request
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!validate()) return;

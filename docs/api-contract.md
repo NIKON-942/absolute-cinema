@@ -1,10 +1,10 @@
 # AbsoluteCinema — API Contract (implemented backend/frontend contract)
 
-Reviewed 2026-11-05 against the current controllers, services and types. This describes implementation, not proof of full ТЗ/РГР2 compliance. See [requirements](4_Functional_Requirements.md), [implementation](implementation-status.md), and [gaps](verification-and-gaps.md). In particular, head-administrator authorization and movie hide/unhide are not implemented.
+Reviewed 2026-11-05; movie visibility added 2026-11-06. This describes implementation, not proof of full ТЗ/РГР2 compliance. See [requirements](4_Functional_Requirements.md), [implementation](implementation-status.md), and [gaps](verification-and-gaps.md). Head-administrator authorization added 2026-11-06.
 
 Base URL: `http://localhost:4000/api`
 Auth: `Authorization: Bearer <accessToken>` on protected endpoints.
-For native video requests, `?token=<accessToken>` is also supported by JWT extraction. The extractor currently accepts this form beyond the stream route; avoid logging query strings. The normal API client uses Bearer headers. Payment access never changes the administrative user role.
+The session JWT is accepted only in the `Authorization: Bearer` header. Native `<video src>` and `sendBeacon` requests use a short-lived (6 h) stream-scoped token from `POST /auth/stream-token`, passed as `?token=` and accepted only by `GET/HEAD /media/:id/stream` and `POST /devices/end` (a full JWT in the query string, or a stream token elsewhere, gets 401; logout revokes both). Avoid logging query strings. The normal API client uses Bearer headers. Payment access never changes the administrative user role.
 All responses JSON unless noted. Errors follow NestJS shape:
 
 ```json
@@ -28,7 +28,7 @@ interface UserDto {
   id: number;
   email: string;
   name: string;
-  role: 'viewer' | 'admin';
+  role: 'viewer' | 'admin' | 'head_admin';
   isBlocked: boolean;
   googleLinked: boolean; // whether a Google identity is linked
   avatarUrl: string | null;      // shown in navbar/profile (FR-35)
@@ -40,6 +40,7 @@ interface UserDto {
 
 interface MovieDto {
   id: number;
+  isHidden: boolean; // false on public routes; admin reads also include hidden movies
   title: string;
   originalTitle: string;
   description: string;
@@ -133,6 +134,7 @@ interface DeviceSessionDto {
 | POST | `/auth/google/exchange` | same browser cookie | `{ code }` | `{ accessToken, returnTo }`; code expires after one minute and is consumed once |
 | POST | `/auth/google/link` | Bearer | — | `{ url }`; explicit link to the signed-in account, checked again at callback |
 | GET | `/auth/me` | Bearer | — | `UserDto` |
+| POST | `/auth/stream-token` | Bearer | — | `{ token, expiresIn }` — stream-scoped token for video URLs |
 | POST | `/auth/forgot-password` | — | `{ email }` | `{ message }` (always 200; email with reset link `/reset-password?token=...`) |
 | POST | `/auth/reset-password` | — | `{ token, newPassword }` | `{ message }` (token valid 24h) |
 
@@ -145,12 +147,12 @@ Password rules (РГР2 FR-2): at least 8 Unicode code points, at most 72 UTF-8 
 | GET | `/users` | admin | `?page=1&limit=20&search=` | `{ items: UserDto[], total, page, limit }` |
 | GET | `/users/me` | Bearer | — | `UserDto` |
 | PATCH | `/users/me` | Bearer | JSON `{ name?, avatarUrl?, password?, currentPassword? }` or multipart with the same fields plus `file?` (avatar image). `currentPassword` required for a password change. | `UserDto` |
-| PATCH | `/users/:id/role` | admin | `{ role: 'viewer'\|'admin' }` | `UserDto` |
+| PATCH | `/users/:id/role` | head_admin | `{ role: 'viewer'\|'admin'\|'head_admin' }` | `UserDto` |
 | PATCH | `/users/:id/block` | admin | `{ isBlocked: boolean }` | `UserDto` |
-| DELETE | `/users/:id` | admin | — | 200 with empty body (current Nest default; no explicit 204 decorator) |
+| DELETE | `/users/:id` | admin | — | `{ warnings: string[] }` — cancels the user's Stripe subscriptions (`warnings` contains `stripe_cancel_failed` if the provider could not be reached; the deletion still completes and the error is logged), cancels open orders (`user_deleted`) and keeps the payment history without the account link; 409 while a paid Checkout awaits confirmation |
 
 Blocked users: login returns 403 `Account is blocked`.
-All admin users currently have role/block/delete endpoints. The last active admin cannot lose access, but this does not implement the head-admin restriction in ТЗ 4.1.1–4.1.2 / РГР2 FR-42. Register and Google link use the default POST status 201; login/logout/Google exchange/forgot/reset explicitly return 200. The unknown-email recovery response has the same status/body as the known-email response.
+The head_admin role inherits every admin permission. Only head administrators can assign roles or block/delete administrators; ordinary admins can moderate viewers only. Self-management of role/block/delete is forbidden. Actor and target are re-read under a transaction lock; concurrent operations preserve an active head administrator. JWT authorization reads current roles from the database on every request. Register and Google link use the default POST status 201; login/logout/Google exchange/forgot/reset explicitly return 200. The unknown-email recovery response has the same status/body as the known-email response.
 
 ## Media (`/media`)
 
@@ -176,6 +178,9 @@ All admin users currently have role/block/delete endpoints. The last active admi
 ### Admin media CRUD (role: admin)
 | Method | Path | Body (JSON unless noted) |
 |---|---|---|
+| GET | `/admin/media` | Query: `search?, page=1, limit=20, visibility=all\|published\|hidden` → `{ items: MovieDto[], total, page, limit }`; visibility defaults to all |
+| GET | `/admin/media/:id` | `MovieDto`, including hidden movies |
+| PATCH | `/admin/media/:id/visibility` | `{ isHidden: boolean }` → `MovieDto`; explicitly sets the state and is safe to repeat |
 | POST | `/media` | multipart/form-data: `file?` (poster image), plus fields `title, originalTitle?, description, year, countryId?, ageRating?, directorId?, runtimeMinutes?, trailerUrl?, keywords? (comma string), posterUrl? (http URL alternative), masterVideoUrl? (http master video URL — transcoded server-side), genreIds: number[], actorIds?: number[]` → `MovieDto` |
 | PATCH | `/media/:id` | same multipart shape (all optional) |
 | DELETE | `/media/:id` | 200 with empty body (no explicit 204 decorator) |
@@ -188,6 +193,8 @@ All admin users currently have role/block/delete endpoints. The last active admi
 
 Video pipeline: administrators provide ONE master source (upload or URL). A durable pending source is stored in PostgreSQL; the single-process queue resumes interrupted jobs on startup. Direct FFmpeg subprocesses render resolutions no higher than the source as faststart H.264/AAC MP4s. New movies publish completed renditions progressively; replacements preserve the previous video until every new rendition succeeds. Remote sources are downloaded with public-address validation, DNS pinning, redirect checks, an 8 GiB limit and a 15-minute download deadline. FFmpeg/ffprobe accept local files only. Uploaded masters must be MP4 (H.264/H.265, AAC if audio is present) or WebM; posters must be JPG/PNG/WebP up to 5 MiB, with byte-signature validation.
 
+Visibility: new and existing movies are published by default. Hidden movies are excluded from the public catalog, similar movies, recommendations, favorites and viewing-progress lists. Public details, similar-movie requests, favorite/rating/progress/playback mutations and GET/HEAD streams return 404 for hidden movies, including requests made with an administrator token. Only the protected admin catalog exposes hidden records. Hiding preserves movie files, ratings, favorite links, progress and statistics; republishing restores access. Admin metadata editing, uploads and transcoding remain available while hidden. Apply migration `1793988000000-MovieVisibility` before starting the updated backend.
+
 ## Recommendations (`/recommendations`)
 
 | Method | Path | Auth | Returns |
@@ -199,16 +206,22 @@ Video pipeline: administrators provide ONE master source (upload or URL). A dura
 | Method | Path | Auth | Body | Returns |
 |---|---|---|---|---|
 | GET | `/payments/plans` | — | — | `PlanDto[]` |
+| GET | `/payments/switch-preview?tier=&period=` | Bearer | — | `{ active, current: { tier, period, endsAt } \| null, refund: { amount, currency, remainingDays } \| null, newPrice, currency }` — what a plan switch will charge and refund; shown in the confirmation dialog before checkout |
 | POST | `/payments/checkout` | Bearer | `{ tier, period }` | `{ checkoutUrl }` — Stripe hosted checkout when `STRIPE_ENABLED=true`, otherwise `{ checkoutUrl: "/mock-checkout/<sessionId>" }` on the frontend |
-| POST | `/payments/mock-complete/:sessionId` | Bearer | — | `{ message }` — mock mode only: simulates the gateway webhook (activates subscription, grants access, sends receipt email) |
+| POST | `/payments/mock-complete/:sessionId` | Bearer | — | `{ message, refund }` (`refund` is `{ amount, currency }` or `null`) — mock mode only: simulates the gateway webhook (activates subscription, grants access, sends receipt email) |
 | POST | `/payments/mock-cancel/:sessionId` | Bearer | — | `{ message }` — mock mode only: marks order cancelled |
 | POST | `/payments/subscription/cancel` | Bearer | — | `{ message }` — turns off Stripe automatic renewal, preserves access until `endsAt`, cancels pending checkouts |
-| POST | `/payments/retry/:sessionId` | Bearer, order owner | — | `{ checkoutUrl }` — closes an abandoned checkout and creates a new attempt, up to 3 retries per order chain |
+| POST | `/payments/retry/:sessionId` | Bearer, order owner | — | `{ checkoutUrl }` — creates a new attempt; maximum 3 Checkout sessions per chain (initial + 2 retries); each attempt can have only one successor |
+| POST | `/payments/cancel/:sessionId` | Bearer, order owner | — | `{ message, status, cancellationReason, canRetry }` — closes an abandoned Checkout, reconciling confirmed payment first; called on return from hosted Checkout |
 | POST | `/payments/webhook` | Stripe sig header | raw body | 200; verifies signatures, handles paid Checkout, paid renewal invoices, checkout expiration and subscription updates/deletion; duplicate payments are idempotent |
 
 Subscription activation and the paid transaction commit together under a per-user lock. Stripe billing dates are authoritative; mock calendar dates clamp to the last day of the target month. Pending checkouts expire after 20 minutes (cron); retries require a user action and never rewrite the original `createdAt`. Stripe mode requires both secret key and webhook secret; missing credentials stop startup instead of enabling mock payments.
 
+Plan switch refund (added 2026-11-20): when a payment is confirmed while the user still has a paid subscription, the unused part of the replaced period is refunded: latest paid amount × remaining time / period length, rounded down to cents (period start is derived from `endsAt` and the billing period). Stripe mode calls `refunds.create` on the payment of the old subscription's latest paid invoice with idempotency key `refund-tx-<paymentId>`; mock mode only records it. The result is stored on the refunded payment (`refunded_amount`, `refund_status` = `refunded`/`failed`, `refunded_at`, `stripe_refund_id`, `refunded_by_session_id`) and mentioned in the receipt email; revenue analytics subtracts `refunded_amount`. A provider refusal never rolls back the new activation: the payment is marked `failed` and logged for manual follow-up (there is no automatic retry).
+
 Configure the Stripe event destination for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `invoice.paid`, `customer.subscription.updated`, and `customer.subscription.deleted`. Existing live subscriptions created before external IDs were stored require reconciliation with Stripe; the migration cannot infer these IDs.
+
+Payment states (updated 2026-11-06): confirmed payments become `paid`; terminal provider failures become `failed`; unpaid orders expire after 20 minutes as `cancelled` with `cancellationReason: expired`. User cancellation records `user_cancelled`; choosing another Checkout records `superseded`. Cron runs every minute and checks Stripe before closing an order; a completed payment awaiting confirmation stays pending. Late signed payment confirmation can settle an earlier terminal order, clears its cancellation reason, and repeated confirmation does not duplicate access or receipts. Retry is a manual action and preserves previous results and creation timestamps. This limit counts hosted Checkout sessions, not card submissions within Stripe. Existing historical rows retain their original status; the migration adds nullable reason and retry-link columns without inferring missing history.
 
 ## Devices (`/devices`, Bearer)
 
@@ -310,3 +323,5 @@ interface TranscodeJobDto {
 ```
 
 Job progress/ETA are runtime estimates; source and movie lifecycle persist across restart, while detailed in-memory progress is reconstructed. `null` progress/ETA means unavailable, not zero. Upload byte completion and playable video readiness are separate phases.
+
+Rate limits (in-memory, per API process, 429 + `Retry-After`): `POST /auth/login` 30 per 5 min per IP; `/auth/register` 20 per hour per IP; `/auth/forgot-password` 10 per hour per IP and 3 per hour per e-mail; `/auth/reset-password` 20 per hour per IP. Unknown e-mails follow the same five-failure login lockout as existing accounts. `PUT /media/:id/progress` requires `positionSeconds`/`durationSeconds` in 0…86400 (400 otherwise); a position beyond the duration is clamped. Display names are trimmed and must be 2–100 characters. `CLIENT_URL` may list several origins separated by commas: CORS accepts all, generated links use the first.

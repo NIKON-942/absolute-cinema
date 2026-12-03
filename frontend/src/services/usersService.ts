@@ -1,6 +1,7 @@
 import { api } from './api';
 import type { Paginated, Role, UserDto } from '@/types';
 
+// requests to /users (profile and user management)
 export const usersService = {
   list(params: { page?: number; limit?: number; search?: string }): Promise<Paginated<UserDto>> {
     return api.get('/users', { params }).then((r) => r.data);
@@ -36,7 +37,8 @@ export const usersService = {
     return api.patch(`/users/${id}/block`, { isBlocked }).then((r) => r.data);
   },
 
-  remove(id: number): Promise<void> {
-    return api.delete(`/users/${id}`).then(() => undefined);
+  /** `warnings` contains `stripe_cancel_failed` when the Stripe subscription must be cancelled manually. */
+  remove(id: number): Promise<{ warnings: string[] }> {
+    return api.delete(`/users/${id}`).then((r) => ({ warnings: Array.isArray(r.data?.warnings) ? r.data.warnings : [] }));
   },
 };

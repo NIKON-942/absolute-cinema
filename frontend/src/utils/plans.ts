@@ -3,6 +3,7 @@ import type { Quality, SubscriptionTier } from '@/types';
 /** Quality ladder, low → high. */
 export const QUALITY_ORDER: Quality[] = ['480p', '720p', '1080p'];
 
+// position of the quality in the list, to compare qualities
 export function qualityRank(q: Quality): number {
   return QUALITY_ORDER.indexOf(q);
 }
@@ -31,9 +32,9 @@ export function getDeviceId(): string {
   let id = localStorage.getItem(DEVICE_KEY);
   if (!id) {
     id =
-      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      typeof crypto.randomUUID === 'function' // only in secure contexts, unlike getRandomValues
         ? crypto.randomUUID()
-        : `dev-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+        : `dev-${crypto.getRandomValues(new Uint32Array(2)).join('-')}-${Date.now().toString(36)}`;
     localStorage.setItem(DEVICE_KEY, id);
   }
   return id;

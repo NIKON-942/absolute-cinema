@@ -4,11 +4,13 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { streamUrl } from '@/utils/url';
+import { ensureStreamToken, peekStreamToken } from '@/utils/streamToken';
 import { formatDuration } from '@/utils/format';
 import { qualityRank } from '@/utils/plans';
 import { Spinner } from '@/components/Spinner';
 import type { Quality } from '@/types';
 
+// available playback speeds
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const VOLUME_KEY = 'ac_volume';
 
@@ -44,7 +46,7 @@ function PlayerSheet({ title, onClose, children, target }: {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="media-surface fixed inset-x-0 bottom-0 top-auto m-0 max-h-[80dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-cinema-border bg-cinema-panel p-0 text-cinema-text shadow-card backdrop:bg-black/60"
     >
-      <div className="px-4 pt-3" onClick={(e) => e.stopPropagation()}>
+      <div className="px-4 pt-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="text-base font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-cinema-card"><X size={20} aria-hidden="true" className="inline-block shrink-0 align-middle" /></button>
@@ -55,6 +57,7 @@ function PlayerSheet({ title, onClose, children, target }: {
   );
 }
 
+// small lock for qualities that the plan doesn't allow
 function LockIcon() {
   return <LockKeyhole size={12} aria-hidden="true" />;
 }
@@ -138,7 +141,20 @@ export function VideoPlayer({
   const [dragging, setDragging] = useState(false);
   const [dragRatio, setDragRatio] = useState(0);
 
-  const src = streamUrl(movieId, quality);
+  // The video URL carries a short-lived stream token, not the session JWT. It is fetched once
+  // on mount and kept stable so the URL does not change (and restart playback) mid-film.
+  const [streamToken, setStreamToken] = useState<string | null>(() => peekStreamToken());
+  useEffect(() => {
+    if (streamToken) return;
+    let cancelled = false;
+    void ensureStreamToken().then((token) => {
+      if (!cancelled && token) setStreamToken(token);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [streamToken]);
+  const src = streamToken ? streamUrl(movieId, quality, streamToken) : undefined;
 
   // History and metadata arrive independently. Restore once, without seeking
   // backwards if the viewer has already started watching or seeking.
@@ -161,12 +177,14 @@ export function VideoPlayer({
     else v.pause();
   }, []);
 
+  // jump forward/back by some seconds
   const seekBy = useCallback((delta: number) => {
     const v = videoRef.current;
     if (!v || !Number.isFinite(v.duration)) return;
     v.currentTime = Math.max(0, Math.min(v.duration - 0.2, v.currentTime + delta));
   }, []);
 
+  // fullscreen on/off
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
@@ -175,6 +193,7 @@ export function VideoPlayer({
     }
   }, []);
 
+  // keyboard: space/K, arrows, M (mute), F (fullscreen)
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Let buttons, sliders and the portalled dialog handle their own keys.
     if (e.target instanceof Element && e.target.closest('button, input, dialog')) return;
@@ -278,6 +297,7 @@ export function VideoPlayer({
     }
   };
 
+  // current time changed: update the bar and tell the parent
   const onTimeUpdate = () => {
     const v = videoRef.current;
     if (!v) return;
@@ -286,6 +306,7 @@ export function VideoPlayer({
     onProgress?.(v.currentTime, v.duration || 0);
   };
 
+  // how much is already loaded
   const onBufferProgress = () => {
     const v = videoRef.current;
     if (!v || !v.duration) return;
@@ -298,6 +319,7 @@ export function VideoPlayer({
     }
   };
 
+  // the video can't be loaded
   const onVideoError = () => {
     setWaiting(false);
     onError?.();
@@ -326,6 +348,7 @@ export function VideoPlayer({
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   };
 
+  // jump to the chosen place of the video
   const commitSeek = (ratio: number) => {
     const v = videoRef.current;
     if (v && Number.isFinite(v.duration)) {
@@ -334,6 +357,7 @@ export function VideoPlayer({
     }
   };
 
+  // seek bar: press, move and release work together for dragging
   const onSeekBarPointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -358,12 +382,14 @@ export function VideoPlayer({
   const displayTime = dragging && duration ? dragRatio * duration : currentTime;
   const controlsVisible = showControls || !playing;
 
+  // playback speed
   const changeSpeed = (s: number) => {
     setSpeed(s);
     if (videoRef.current) videoRef.current.playbackRate = s;
     setSpeedOpen(false);
   };
 
+  // volume 0..1
   const changeVolume = (v: number) => {
     setVolume(v);
     setMuted(v === 0);

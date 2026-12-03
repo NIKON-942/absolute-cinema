@@ -1,6 +1,7 @@
 import { api } from './api';
 import type { TranscodeJobDto } from '@/types';
 
+// must be the same as on the backend (16 MB)
 export const CHUNK_SIZE = 16 * 1024 * 1024;
 export interface UploadManifest { filename: string; size: number; sha256: string; chunks: string[] }
 export interface UploadSession {
@@ -9,7 +10,7 @@ export interface UploadSession {
   chunkSize: number; expiresAt: string; error?: string; job?: TranscodeJobDto;
 }
 const tus = { 'Tus-Resumable': '1.0.0' };
-const base64Hash = (hex: string) => btoa(String.fromCharCode(...hex.match(/../g)!.map(byte => parseInt(byte, 16))));
+const base64Hash = (hex: string) => btoa(String.fromCharCode(...hex.match(/../g)!.map(byte => Number.parseInt(byte, 16))));
 export const videoUploads = {
   list: (signal: AbortSignal) => api.get<UploadSession[]>('/media/uploads', { signal }).then(r => r.data),
   status: (id: string, signal?: AbortSignal) => api.get<UploadSession>(`/media/uploads/${id}`, { signal }).then(r => r.data),
@@ -24,6 +25,7 @@ export const videoUploads = {
   remove: (id: string) => api.delete(`/media/uploads/${id}`, { headers: tus }),
 };
 
+// counts SHA-256 of the file and of every chunk in a web worker
 export function hashVideo(file: File, signal: AbortSignal, progress: (percent: number) => void): Promise<UploadManifest> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('../workers/video-hash.worker.ts', import.meta.url), { type: 'module' });

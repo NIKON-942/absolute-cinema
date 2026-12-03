@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
   RawBodyRequest,
@@ -19,6 +20,7 @@ import {
 } from '../users/user.entity';
 import { PaymentsService } from './payments.service';
 
+// body for starting a purchase
 class CheckoutDto {
   @IsIn(['basic', 'plus', 'premium'])
   tier!: 'basic' | 'plus' | 'premium';
@@ -27,15 +29,37 @@ class CheckoutDto {
   period!: 'monthly' | 'yearly';
 }
 
+class SwitchPreviewQuery {
+  @IsIn(['basic', 'plus', 'premium'])
+  tier!: 'basic' | 'plus' | 'premium';
+
+  @IsIn(['monthly', 'yearly'])
+  period!: 'monthly' | 'yearly';
+}
+
+/** Payment endpoints: plans, checkout, cancel, Stripe webhook. */
 @Controller('payments')
 export class PaymentsController {
   constructor(private paymentsService: PaymentsService) {}
 
+  /** Public list of plans. */
   @Get('plans')
   plans() {
     return this.paymentsService.plans();
   }
 
+  /** Refund and price preview shown before the user confirms a plan switch. */
+  @Get('switch-preview')
+  @UseGuards(JwtAuthGuard)
+  switchPreview(@Req() req: Request, @Query() query: SwitchPreviewQuery) {
+    return this.paymentsService.switchPreview(
+      (req.user as { id: number }).id,
+      query.tier as SubscriptionTierEnum,
+      query.period as SubscriptionPeriodEnum,
+    );
+  }
+
+  /** Creates an order and returns the URL where the user pays. */
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
   checkout(@Req() req: Request, @Body() dto: CheckoutDto) {
@@ -46,6 +70,7 @@ export class PaymentsController {
     );
   }
 
+  /** Fake payment success, for demo without Stripe. */
   @Post('mock-complete/:sessionId')
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
@@ -59,6 +84,7 @@ export class PaymentsController {
     );
   }
 
+  /** Fake payment cancel, for demo without Stripe. */
   @Post('mock-cancel/:sessionId')
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
@@ -70,6 +96,7 @@ export class PaymentsController {
     );
   }
 
+  /** Stops auto renewal of the current subscription. */
   @Post('subscription/cancel')
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
@@ -79,6 +106,7 @@ export class PaymentsController {
     );
   }
 
+  /** Try to pay again for a failed order. */
   @Post('retry/:sessionId')
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
@@ -86,6 +114,15 @@ export class PaymentsController {
     return this.paymentsService.retry((req.user as { id: number }).id, sessionId);
   }
 
+  /** Cancel a pending order. */
+  @Post('cancel/:sessionId')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  cancel(@Req() req: Request, @Param('sessionId') sessionId: string) {
+    return this.paymentsService.cancel(sessionId, (req.user as { id: number }).id);
+  }
+
+  /** Stripe calls this URL. Raw body is needed to check the signature. */
   @Post('webhook')
   @HttpCode(200)
   webhook(

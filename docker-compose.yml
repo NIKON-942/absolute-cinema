@@ -3,7 +3,8 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: cinema
-      POSTGRES_PASSWORD: cinema
+      # Local development only; production requires DB_PASSWORD (deploy/compose.yml).
+      POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:-cinema}
       POSTGRES_DB: absolutecinema
     ports:
       - "5432:5432"

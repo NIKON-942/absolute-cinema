@@ -5,10 +5,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { escapeLike } from '../../common/helpers/escape-like';
 import { existsSync, statSync } from 'fs';
 import * as fs from 'fs';
 import { basename, join } from 'path';
 import { rm } from 'fs/promises';
+import { Readable } from 'stream';
 import { EntityManager, In, Repository } from 'typeorm';
 import { Request, Response } from 'express';
 import { ActorEntity } from './entities/actor.entity';
@@ -26,7 +28,7 @@ import {
 import { QUALITY_RANK } from '../payments/plan-limits.service';
 import { TranscodeService } from './transcode.service';
 import { validateUploadedVideo } from './upload-validation';
-import { imageReference } from './image-upload';
+import { imageReference, removeImageIfUnused } from './image-upload';
 import { movieInput, MovieInput, text, integer } from './media-input';
 
 const QUALITY_COLUMNS: Record<VideoQuality, keyof MovieEntity> = {
@@ -41,9 +43,11 @@ function posterUrl(path: string | null): string {
     ? path : `/api/media/posters/${path}`;
 }
 
+// movie as it is sent to the frontend
 export interface MovieDto {
   id: number;
   title: string;
+  isHidden: boolean;
   originalTitle: string;
   description: string;
   year: number;
@@ -68,6 +72,7 @@ export interface MovieDto {
   createdAt: string;
 }
 
+/** Main service of the catalog: movies, dictionaries, ratings, favorites, progress and streaming. */
 @Injectable()
 export class MediaService {
   constructor(
@@ -90,6 +95,7 @@ export class MediaService {
 
   // ---------- catalog ----------
 
+  /** Search, filter and sort movies. Hidden ones are not included. */
   async listMovies(filters: {
     search?: string;
     genre?: string;
@@ -102,7 +108,7 @@ export class MediaService {
     sort?: string;
     page: number;
     limit: number;
-  }, userId?: number) {
+  }, userId?: number, visibility: 'published' | 'hidden' | 'all' = 'published') {
     const qb = this.moviesRepo
       .createQueryBuilder('movie')
       .leftJoinAndSelect('movie.genres', 'genre')
@@ -110,10 +116,14 @@ export class MediaService {
       .leftJoinAndSelect('movie.countryRecord', 'countryRecord')
       .leftJoinAndSelect('movie.directorRecord', 'directorRecord');
 
+    if (visibility !== 'all') {
+      qb.andWhere('movie.isHidden = :isHidden', { isHidden: visibility === 'hidden' });
+    }
+
     if (filters.search) {
       qb.andWhere(
-        '(movie.title ILIKE :s OR movie.originalTitle ILIKE :s OR movie.description ILIKE :s)',
-        { s: `%${filters.search}%` },
+        `(movie.title ILIKE :s ESCAPE '\\' OR movie.originalTitle ILIKE :s ESCAPE '\\' OR movie.description ILIKE :s ESCAPE '\\')`,
+        { s: `%${escapeLike(filters.search)}%` },
       );
     }
     if (filters.genreIds?.length) {
@@ -123,20 +133,20 @@ export class MediaService {
       qb.andWhere('EXISTS (SELECT 1 FROM movie_genres mg JOIN genres g ON g.id = mg.genres_id WHERE mg.movies_id = movie.id AND g.name = :genre)', { genre: filters.genre });
     }
     if (filters.year && /^\d{4}$/.test(filters.year)) {
-      qb.andWhere('movie.year = :year', { year: parseInt(filters.year, 10) });
+      qb.andWhere('movie.year = :year', { year: Number.parseInt(filters.year, 10) });
     }
     if (filters.yearFrom && /^\d{4}$/.test(filters.yearFrom)) {
       qb.andWhere('movie.year >= :yearFrom', {
-        yearFrom: parseInt(filters.yearFrom, 10),
+        yearFrom: Number.parseInt(filters.yearFrom, 10),
       });
     }
     if (filters.yearTo && /^\d{4}$/.test(filters.yearTo)) {
       qb.andWhere('movie.year <= :yearTo', {
-        yearTo: parseInt(filters.yearTo, 10),
+        yearTo: Number.parseInt(filters.yearTo, 10),
       });
     }
     if (filters.country) {
-      qb.andWhere('countryRecord.name ILIKE :c', { c: `%${filters.country}%` });
+      qb.andWhere(`countryRecord.name ILIKE :c ESCAPE '\\'`, { c: `%${escapeLike(filters.country)}%` });
     }
     if (filters.ageRating) {
       qb.andWhere('movie.ageRating = :ar', { ar: filters.ageRating });
@@ -165,28 +175,45 @@ export class MediaService {
     qb.skip((filters.page - 1) * filters.limit).take(filters.limit);
     const [items, total] = await qb.getManyAndCount();
     return {
-      items: await Promise.all(items.map((m) => this.toDto(m, userId))),
+      items: await this.toDtos(items, userId),
       total,
       page: filters.page,
       limit: filters.limit,
     };
   }
 
-  async getMovie(id: number, userId?: number): Promise<MovieDto> {
+  /** One movie with rating and the user's own data. */
+  async getMovie(id: number, userId?: number, includeHidden = false): Promise<MovieDto> {
     const movie = await this.moviesRepo.findOne({
-      where: { id },
+      where: { id, ...(includeHidden ? {} : { isHidden: false }) },
       relations: ['genres', 'actors'],
     });
     if (!movie) throw new NotFoundException('Movie not found');
     return this.toDto(movie, userId);
   }
 
+  // movie from the DB or 404
   async getMovieEntity(id: number): Promise<MovieEntity> {
     const movie = await this.moviesRepo.findOne({ where: { id } });
     if (!movie) throw new NotFoundException('Movie not found');
     return movie;
   }
 
+  /** Public access must check visibility even when the caller knows the ID. */
+  async getPublishedMovieEntity(id: number): Promise<MovieEntity> {
+    const movie = await this.moviesRepo.findOne({ where: { id, isHidden: false } });
+    if (!movie) throw new NotFoundException('Movie not found');
+    return movie;
+  }
+
+  // hide or show a movie
+  async setVisibility(id: number, isHidden: boolean): Promise<MovieDto> {
+    const result = await this.moviesRepo.update(id, { isHidden });
+    if (!result.affected) throw new NotFoundException('Movie not found');
+    return this.getMovie(id, undefined, true);
+  }
+
+  // dictionaries, sorted by name
   async genres(): Promise<GenreEntity[]> {
     return this.genresRepo.find({ order: { name: 'ASC' } });
   }
@@ -206,7 +233,7 @@ export class MediaService {
   /** FR-33: related movies — most shared genres, then popularity. */
   async similar(movieId: number, userId?: number): Promise<MovieDto[]> {
     const base = await this.moviesRepo.findOne({
-      where: { id: movieId },
+      where: { id: movieId, isHidden: false },
       relations: ['genres'],
     });
     if (!base) throw new NotFoundException('Movie not found');
@@ -218,10 +245,15 @@ export class MediaService {
       .leftJoinAndSelect('movie.actors', 'actor')
       .leftJoinAndSelect('movie.countryRecord', 'countryRecord')
       .leftJoinAndSelect('movie.directorRecord', 'directorRecord')
-      .where('movie.id != :id', { id: movieId });
+      .where('movie.id != :id', { id: movieId })
+      .andWhere('movie.isHidden = :isHidden', { isHidden: false });
 
     if (genreIds.length > 0) {
-      qb.andWhere('genre.id IN (:...genreIds)', { genreIds }).addSelect(
+      // EXISTS keeps the full genre list of each similar movie (no trimming of the joined collection).
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM movie_genres mg1 WHERE mg1.movies_id = movie.id AND mg1.genres_id IN (:...genreIds))',
+        { genreIds },
+      ).addSelect(
         (sub) =>
           sub
             .select('COUNT(mg2.genres_id)')
@@ -237,14 +269,14 @@ export class MediaService {
 
     qb.addOrderBy('movie.viewCount', 'DESC').take(8);
     const movies = await qb.getMany();
-    return Promise.all(movies.map((m) => this.toDto(m, userId)));
+    return this.toDtos(movies, userId);
   }
 
   // ---------- favorites / ratings / progress ----------
 
+  /** Adds the movie to favorites, or removes it if it is there. */
   async toggleFavorite(movieId: number, userId: number) {
-    const movie = await this.moviesRepo.findOne({ where: { id: movieId } });
-    if (!movie) throw new NotFoundException('Movie not found');
+    await this.getPublishedMovieEntity(movieId);
     // Single-statement writes on the join table — the previous
     // load-modify-save of the whole favoritedBy relation lost updates when
     // two requests toggled concurrently.
@@ -267,22 +299,24 @@ export class MediaService {
     return { isFavorite: !has };
   }
 
+  /** Favorites of the user. */
   async favorites(userId: number) {
     const movies = await this.moviesRepo
       .createQueryBuilder('movie')
       .innerJoin('user_favorites', 'uf', 'uf.movies_id = movie.id')
       .where('uf.users_id = :userId', { userId })
+      .andWhere('movie.isHidden = :isHidden', { isHidden: false })
       .leftJoinAndSelect('movie.genres', 'genre')
       .leftJoinAndSelect('movie.actors', 'actor')
       .leftJoinAndSelect('movie.countryRecord', 'countryRecord')
       .leftJoinAndSelect('movie.directorRecord', 'directorRecord')
       .getMany();
-    return Promise.all(movies.map((m) => this.toDto(m, userId)));
+    return this.toDtos(movies, userId);
   }
 
+  /** Saves the rating (one per user and movie). */
   async setRating(movieId: number, userId: number, value: number) {
-    const movie = await this.moviesRepo.findOne({ where: { id: movieId } });
-    if (!movie) throw new NotFoundException('Movie not found');
+    await this.getPublishedMovieEntity(movieId);
     integer(value, 'rating', 1, 10);
     await this.moviesRepo.manager.transaction(async em => {
       await em.query('SELECT pg_advisory_xact_lock($1, $2)', [movieId, userId]);
@@ -295,7 +329,9 @@ export class MediaService {
     };
   }
 
+  /** Deletes the user's rating. */
   async deleteRating(movieId: number, userId: number) {
+    await this.getPublishedMovieEntity(movieId);
     await this.moviesRepo.manager.transaction(async em => {
       // Serialize updates and removals of the same user's rating.
       await em.query('SELECT pg_advisory_xact_lock($1, $2)', [movieId, userId]);
@@ -308,27 +344,26 @@ export class MediaService {
     };
   }
 
+  /** Saves the watch position of the movie. */
   async saveProgress(
     movieId: number,
     userId: number,
     positionSeconds: number,
     durationSeconds: number,
   ) {
-    let progress = await this.progressRepo.findOne({
-      where: { movieId, userId },
-    });
-    if (!progress) {
-      progress = this.progressRepo.create({ movieId, userId });
-    }
-    progress.positionSeconds = positionSeconds;
-    progress.durationSeconds = durationSeconds;
-    await this.progressRepo.save(progress);
+    await this.getPublishedMovieEntity(movieId);
+    // Atomic upsert: concurrent first saves cannot hit uq_progress_user_movie.
+    await this.progressRepo.upsert(
+      { movieId, userId, positionSeconds, durationSeconds, updatedAt: new Date() },
+      ['userId', 'movieId'],
+    );
     return { message: 'Progress saved' };
   }
 
+  /** Continue-watching list: unfinished movies, newest first. */
   async listProgress(userId: number) {
     const rows = await this.progressRepo.find({
-      where: { userId },
+      where: { userId, movie: { isHidden: false } },
       relations: ['movie'],
       order: { updatedAt: 'DESC' },
     });
@@ -403,8 +438,9 @@ export class MediaService {
     }
 
     if (/^https?:\/\//i.test(filePath)) {
-      // remote asset configured by URL (FR-29) — let the client fetch it
-      res.redirect(filePath);
+      // Remote renditions are proxied, never redirected: a redirect would hand out a
+      // direct link that works without a subscription.
+      void this.proxyRemote(filePath, rangeHeader, req, res, false);
       return;
     }
 
@@ -430,13 +466,13 @@ export class MediaService {
       }
       if (match[1] === '') {
         // Suffix form "bytes=-N" → the FINAL N bytes, not the first ones.
-        const suffixLength = parseInt(match[2], 10);
+        const suffixLength = Number.parseInt(match[2], 10);
         start = Math.max(0, size - suffixLength);
         end = size - 1;
       } else {
-        start = parseInt(match[1], 10);
+        start = Number.parseInt(match[1], 10);
         end = match[2]
-          ? Math.min(parseInt(match[2], 10), size - 1)
+          ? Math.min(Number.parseInt(match[2], 10), size - 1)
           : size - 1;
         if (end < start) {
           res.status(416).setHeader('Content-Range', `bytes */${size}`);
@@ -457,6 +493,30 @@ export class MediaService {
     stream.pipe(res);
   }
 
+  /** Streams a remote rendition through the API so the subscription check stays in force. */
+  private async proxyRemote(url: string, range: string | undefined, req: Request | undefined, res: Response, head: boolean) {
+    const controller = new AbortController();
+    req?.on('close', () => controller.abort());
+    try {
+      const upstream = await fetch(url, {
+        method: head ? 'HEAD' : 'GET',
+        headers: range ? { Range: range } : {},
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      res.status(upstream.status);
+      for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const value = upstream.headers.get(name);
+        if (value) res.setHeader(name, value);
+      }
+      if (head || !upstream.body) { res.end(); return; }
+      Readable.fromWeb(upstream.body as never).on('error', () => res.destroy()).pipe(res);
+    } catch {
+      if (!res.headersSent) res.status(502).end();
+      else res.destroy();
+    }
+  }
+
   headStream(
     movie: MovieEntity,
     quality: VideoQuality,
@@ -470,7 +530,7 @@ export class MediaService {
       );
     }
     if (/^https?:\/\//i.test(filePath)) {
-      res.redirect(302, filePath);
+      void this.proxyRemote(filePath, undefined, undefined, res, true);
       return;
     }
     res.setHeader('Accept-Ranges', 'bytes');
@@ -484,7 +544,7 @@ export class MediaService {
     if (typeof playbackId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(playbackId)) {
       throw new BadRequestException('playbackId must contain 16–100 letters, digits, underscores or hyphens');
     }
-    await this.getMovieEntity(movieId);
+    await this.getPublishedMovieEntity(movieId);
     await this.moviesRepo.manager.transaction(async em => {
       const rows = await em.query(`INSERT INTO playback_events (movie_id, user_id, playback_id)
         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id`, [movieId, userId, playbackId]);
@@ -493,6 +553,7 @@ export class MediaService {
     return { message: 'Playback recorded' };
   }
 
+  // average of all ratings of the movie
   async averageRating(movieId: number): Promise<number> {
     const row = await this.ratingsRepo
       .createQueryBuilder('r')
@@ -502,29 +563,47 @@ export class MediaService {
     return Math.round(Number(row?.avg ?? 0) * 10) / 10;
   }
 
+  // one movie -> DTO
   async toDto(movie: MovieEntity, userId?: number): Promise<MovieDto> {
-    const [averageRating, userRating, isFavorite] = await Promise.all([
-      this.averageRating(movie.id),
-      userId
-        ? this.ratingsRepo
-            .findOne({ where: { movieId: movie.id, userId } })
-            .then((r) => r?.value ?? null)
-        : Promise.resolve(null),
-      userId
-        ? this.moviesRepo
-            .createQueryBuilder('movie')
-            .innerJoin('user_favorites', 'uf', 'uf.movies_id = movie.id')
-            .where('movie.id = :id AND uf.users_id = :userId', {
-              id: movie.id,
-              userId,
-            })
-            .getExists()
-        : Promise.resolve(false),
-    ]);
+    return (await this.toDtos([movie], userId))[0];
+  }
 
+  /** Builds DTOs for a page of movies with three grouped queries instead of three per movie. */
+  async toDtos(movies: MovieEntity[], userId?: number): Promise<MovieDto[]> {
+    if (!movies.length) return [];
+    const ids = movies.map((m) => m.id);
+    const [averages, ownRatings, favorites] = await Promise.all([
+      this.ratingsRepo
+        .createQueryBuilder('r')
+        .select('r.movieId', 'movieId')
+        .addSelect('AVG(r.value)', 'avg')
+        .where('r.movieId IN (:...ids)', { ids })
+        .groupBy('r.movieId')
+        .getRawMany<{ movieId: number; avg: string }>(),
+      userId
+        ? this.ratingsRepo.find({ where: { userId, movieId: In(ids) } })
+        : Promise.resolve([]),
+      userId
+        ? this.moviesRepo.query(
+            'SELECT movies_id FROM user_favorites WHERE users_id = $1 AND movies_id = ANY($2::int[])',
+            [userId, ids],
+          ) as Promise<Array<{ movies_id: number }>>
+        : Promise.resolve([]),
+    ]);
+    const averageById = new Map(averages.map((r) => [Number(r.movieId), Math.round(Number(r.avg) * 10) / 10]));
+    const ratingById = new Map(ownRatings.map((r) => [r.movieId, r.value]));
+    const favoriteIds = new Set(favorites.map((r) => Number(r.movies_id)));
+    return movies.map((movie) =>
+      this.buildDto(movie, averageById.get(movie.id) ?? 0, ratingById.get(movie.id) ?? null, favoriteIds.has(movie.id)),
+    );
+  }
+
+  // puts all movie fields to the DTO object
+  private buildDto(movie: MovieEntity, averageRating: number, userRating: number | null, isFavorite: boolean): MovieDto {
     return {
       id: movie.id,
       title: movie.title,
+      isHidden: movie.isHidden ?? false,
       originalTitle: movie.originalTitle,
       description: movie.description,
       year: movie.year,
@@ -560,6 +639,7 @@ export class MediaService {
 
   // ---------- admin CRUD ----------
 
+  // finds genres, actors, country and director by ids
   private async references(input: MovieInput, em: EntityManager): Promise<Partial<MovieEntity>> {
     const patch: Partial<MovieEntity> = {};
     for (const [field, entity] of [['country', CountryEntity], ['director', DirectorEntity]] as const) {
@@ -597,6 +677,7 @@ export class MediaService {
     return await this.moviesRepo.countBy({ posterPath: filename }) > 0;
   }
 
+  /** Creates a movie from the form data. */
   async createMovie(body: Record<string, unknown>, posterPath?: string | null) {
     const input = movieInput(body, true);
     const saved = await this.moviesRepo.manager.transaction(async em => {
@@ -605,7 +686,7 @@ export class MediaService {
       return em.save(movie);
     });
     if (input.masterVideoUrl) await this.setMasterVideoUrl(saved.id, input.masterVideoUrl);
-    return this.getMovie(saved.id);
+    return this.getMovie(saved.id, undefined, true);
   }
 
   /**
@@ -622,16 +703,17 @@ export class MediaService {
       throw new BadRequestException('Uploaded file is not a valid MP4 or WebM video');
     }
     await this.transcodeService.enqueue(movie.id, masterFilename);
-    return this.getMovie(id);
+    return this.getMovie(id, undefined, true);
   }
 
   /** Same pipeline, but the master is a remote URL (ffmpeg reads it directly). */
   async setMasterVideoUrl(id: number, url: string): Promise<MovieDto> {
     await this.getMovieEntity(id);
     await this.transcodeService.enqueue(id, url);
-    return this.getMovie(id);
+    return this.getMovie(id, undefined, true);
   }
 
+  // state of the conversion job of the movie
   async transcodeJob(movieId: number) {
     const movie = await this.getMovieEntity(movieId);
     const job = this.transcodeService.jobInfo(movieId);
@@ -647,22 +729,28 @@ export class MediaService {
     };
   }
 
+  /** Updates the movie fields. Only fields that were sent are changed. */
   async updateMovie(
     id: number,
     body: Record<string, unknown>,
     posterPath?: string | null,
   ) {
     const input = movieInput(body, false);
+    let previousPoster: string | null = null;
     await this.moviesRepo.manager.transaction(async em => {
       const movie = await em.findOne(MovieEntity, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
       if (!movie) throw new NotFoundException('Movie not found');
+      previousPoster = movie.posterPath;
       Object.assign(movie, this.metadata(input), await this.references(input, em), posterPath ? { posterPath } : {});
       await em.save(movie);
     });
+    // The replaced poster upload is no longer referenced; drop it from the volume.
+    if (previousPoster) await removeImageIfUnused(this.moviesRepo.manager, previousPoster);
     if (input.masterVideoUrl) await this.setMasterVideoUrl(id, input.masterVideoUrl);
-    return this.getMovie(id);
+    return this.getMovie(id, undefined, true);
   }
 
+  /** Deletes the movie, its files and links to genres and actors. */
   async removeMovie(id: number) {
     const movie = await this.moviesRepo.manager.transaction(async em => {
       const movie = await em.findOne(MovieEntity, { where: { id }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false });
@@ -686,8 +774,13 @@ export class MediaService {
 
   // ---------- genres / actors ----------
 
+  // creates or renames a genre, country, director or actor
   private async saveDictionary<T extends GenreEntity>(repo: Repository<T>, name: string, id?: number, extra: Record<string, unknown> = {}) {
-    const cleaned = text(name, 'name', 255, true);
+    const cleaned = text(name, 'name', 255, true).replace(/\s+/g, ' ');
+    const duplicate = repo.createQueryBuilder('entry')
+      .where("LOWER(REGEXP_REPLACE(TRIM(entry.name), '[[:space:]]+', ' ', 'g')) = LOWER(:name)", { name: cleaned });
+    if (id !== undefined) duplicate.andWhere('entry.id != :id', { id });
+    if (await duplicate.getOne()) throw new ConflictException('A record with this name already exists');
     try {
       if (id !== undefined) {
         const result = await repo.update(id, { name: cleaned, ...extra } as any);
@@ -701,6 +794,7 @@ export class MediaService {
     }
   }
 
+  // deletes a dictionary item if no movie uses it
   private async deleteDictionary(entity: typeof GenreEntity | typeof ActorEntity | typeof CountryEntity | typeof DirectorEntity, id: number, join?: { table: string; column: string }) {
     try {
       await this.moviesRepo.manager.transaction(async em => {
@@ -722,7 +816,13 @@ export class MediaService {
   updateGenre(id: number, name: string) { return this.saveDictionary(this.genresRepo, name, id); }
   deleteGenre(id: number) { return this.deleteDictionary(GenreEntity, id, { table: 'movie_genres', column: 'genres_id' }); }
   createActor(name: string, photoUrl?: string) { return this.saveDictionary(this.actorsRepo, name, undefined, { photoUrl: imageReference(photoUrl) ?? null }); }
-  updateActor(id: number, name: string, photoUrl?: string) { return this.saveDictionary(this.actorsRepo, name, id, photoUrl !== undefined ? { photoUrl: imageReference(photoUrl) } : {}); }
+  // changes the name and photo of an actor
+  async updateActor(id: number, name: string, photoUrl?: string) {
+    const previous = (await this.actorsRepo.findOneBy({ id }))?.photoUrl;
+    const actor = await this.saveDictionary(this.actorsRepo, name, id, photoUrl !== undefined ? { photoUrl: imageReference(photoUrl) } : {});
+    if (previous && previous !== (actor as ActorEntity).photoUrl) await removeImageIfUnused(this.actorsRepo.manager, previous);
+    return actor;
+  }
   deleteActor(id: number) { return this.deleteDictionary(ActorEntity, id, { table: 'movie_actors', column: 'actors_id' }); }
   createCountry(name: string) { return this.saveDictionary(this.countriesRepo, name); }
   updateCountry(id: number, name: string) { return this.saveDictionary(this.countriesRepo, name, id); }

@@ -16,6 +16,7 @@ import {
   UseGuards,
   Body,
 } from '@nestjs/common';
+import { IsNumber, Max, Min } from 'class-validator';
 import { Request, Response } from 'express';
 import { basename } from 'path';
 import { existsSync } from 'fs';
@@ -31,6 +32,23 @@ import { MediaService } from './media.service';
 import { idList } from './media-input';
 import { VideoQuality } from './entities/movie.entity';
 
+/** A film cannot be longer than a day; anything else is a client bug or abuse. */
+const MAX_SECONDS = 24 * 60 * 60;
+
+// body for saving the watch position
+export class SaveProgressDto {
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(MAX_SECONDS)
+  positionSeconds!: number;
+
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(MAX_SECONDS)
+  durationSeconds!: number;
+}
+
+/** Public catalog endpoints: movie list, details, favorites, ratings, progress and video streaming. */
 @Controller('media')
 export class MediaController {
   constructor(
@@ -39,6 +57,7 @@ export class MediaController {
     private planLimits: PlanLimitsService,
   ) {}
 
+  /** Movie list with search, filters, sorting and pages. Guests can use it too. */
   @Get()
   @UseGuards(OptionalJwtAuthGuard)
   list(
@@ -65,11 +84,12 @@ export class MediaController {
       country,
       ageRating,
       sort,
-      page: Math.max(1, parseInt(page, 10) || 1),
-      limit: Math.min(50, Math.max(1, parseInt(limit, 10) || 20)),
+      page: Math.max(1, Number.parseInt(page, 10) || 1),
+      limit: Math.min(50, Math.max(1, Number.parseInt(limit, 10) || 20)),
     }, currentUser(req)?.id);
   }
 
+  /** Dictionaries for the filters. */
   @Get('genres')
   genres() {
     return this.mediaService.genres();
@@ -90,18 +110,21 @@ export class MediaController {
     return this.mediaService.directors();
   }
 
+  /** Favorite movies of the user. */
   @Get('favorites')
   @UseGuards(JwtAuthGuard)
   favorites(@Req() req: Request) {
     return this.mediaService.favorites(currentUserId(req));
   }
 
+  /** Continue watching list. */
   @Get('progress')
   @UseGuards(JwtAuthGuard)
   progress(@Req() req: Request) {
     return this.mediaService.listProgress(currentUserId(req));
   }
 
+  /** Gives a poster file from the storage folder. */
   @Get('posters/:filename')
   poster(@Param('filename') filename: string, @Res() res: Response) {
     const safe = basename(filename); // prevent path traversal
@@ -117,6 +140,7 @@ export class MediaController {
     res.sendFile(safe, { root: POSTERS_DIR });
   }
 
+  /** Add to favorites or remove if it is already there. */
   @Post(':id/favorites')
   @UseGuards(JwtAuthGuard)
   toggleFavorite(
@@ -126,6 +150,7 @@ export class MediaController {
     return this.mediaService.toggleFavorite(id, currentUserId(req));
   }
 
+  /** Sets the user's rating of the movie (1-10). */
   @Put(':id/rating')
   @UseGuards(JwtAuthGuard)
   rate(
@@ -140,33 +165,34 @@ export class MediaController {
     return this.mediaService.setRating(id, currentUserId(req), v);
   }
 
+  /** Removes the user's rating. */
   @Delete(':id/rating')
   @UseGuards(JwtAuthGuard)
   unrate(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {
     return this.mediaService.deleteRating(id, currentUserId(req));
   }
 
+  /** The player calls this when playback really starts, it increases the view counter. */
   @Post(':id/playback')
   @UseGuards(JwtAuthGuard, SubscriptionGuard)
   playback(@Param('id', ParseIntPipe) id: number, @Req() req: Request, @Body() body: { playbackId: string }) {
     return this.mediaService.recordPlayback(id, currentUserId(req), body?.playbackId);
   }
 
+  /** Saves where the user stopped watching. */
   @Put(':id/progress')
   @UseGuards(JwtAuthGuard)
   saveProgress(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: Request,
-    @Body() body: { positionSeconds: number; durationSeconds: number },
+    @Body() body: SaveProgressDto,
   ) {
-    return this.mediaService.saveProgress(
-      id,
-      currentUserId(req),
-      Number(body?.positionSeconds) || 0,
-      Number(body?.durationSeconds) || 0,
-    );
+    // The player may report a position a fraction past the end; clamp instead of rejecting.
+    const position = body.durationSeconds > 0 ? Math.min(body.positionSeconds, body.durationSeconds) : body.positionSeconds;
+    return this.mediaService.saveProgress(id, currentUserId(req), position, body.durationSeconds);
   }
 
+  /** Streams the video. Needs a subscription; plan limits for quality and number of devices are checked first. */
   @Get(':id/stream')
   @UseGuards(JwtAuthGuard, SubscriptionGuard)
   async stream(
@@ -177,8 +203,8 @@ export class MediaController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    const movie = await this.mediaService.getPublishedMovieEntity(id);
     const maxQuality = await this.enforceStreamLimits(req, quality, deviceId);
-    const movie = await this.mediaService.getMovieEntity(id);
     this.mediaService.stream(
       movie,
       validQuality(quality),
@@ -198,8 +224,8 @@ export class MediaController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    const movie = await this.mediaService.getPublishedMovieEntity(id);
     const maxQuality = await this.enforceStreamLimits(req, quality, deviceId);
-    const movie = await this.mediaService.getMovieEntity(id);
     this.mediaService.headStream(movie, validQuality(quality), res, maxQuality);
   }
 
@@ -222,8 +248,8 @@ export class MediaController {
       throw new BadRequestException('deviceId query parameter is required');
     }
     const tier =
-      ((req.user as { activeSubscription?: { tier?: SubscriptionTierEnum } })
-        .activeSubscription?.tier ?? SubscriptionTierEnum.BASIC);
+      ((req.user as { activeSubscription?: { plan?: { tier?: SubscriptionTierEnum } } })
+        .activeSubscription?.plan?.tier ?? SubscriptionTierEnum.BASIC);
     const limits = await this.planLimits.limitsFor(tier);
 
     const requested = validQuality(quality);
@@ -250,12 +276,14 @@ export class MediaController {
     return limits.maxQuality;
   }
 
+  /** Movies similar to this one. */
   @Get(':id/similar')
   @UseGuards(OptionalJwtAuthGuard)
   similar(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {
     return this.mediaService.similar(id, currentUser(req)?.id ?? undefined);
   }
 
+  /** Movie details. Must be the last @Get because of the :id parameter. */
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)
   detail(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {

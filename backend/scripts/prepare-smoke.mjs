@@ -7,6 +7,9 @@ import bcrypt from 'bcrypt';
 if (process.env.ALLOW_SMOKE_FIXTURES !== 'true') {
   throw new Error('Set ALLOW_SMOKE_FIXTURES=true only for an isolated test database');
 }
+if (!process.env.SMOKE_PASSWORD) {
+  throw new Error('Set SMOKE_PASSWORD: the password to give the smoke viewer account');
+}
 const client = new pg.Client({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT ?? 5432),
@@ -23,7 +26,7 @@ try {
   await client.query(
     'INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)',
     [process.env.SMOKE_EMAIL ?? 'viewer@cinema.local', 'CI Viewer',
-      await bcrypt.hash(process.env.SMOKE_PASSWORD ?? 'Viewer12345', 10)],
+      await bcrypt.hash(process.env.SMOKE_PASSWORD, 10)],
   );
   await client.query(`
     INSERT INTO movies (title, year, video480, video720, video1080, transcode_status)

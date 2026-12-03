@@ -1,6 +1,6 @@
 // DTO shapes from docs/api-contract.md — single source of truth for the frontend.
 
-export type Role = 'viewer' | 'admin';
+export type Role = 'viewer' | 'admin' | 'head_admin';
 export type SubscriptionTier = 'basic' | 'plus' | 'premium';
 export type SubscriptionPeriod = 'monthly' | 'yearly';
 export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'cancelled';
@@ -8,6 +8,7 @@ export type Quality = '480p' | '720p' | '1080p';
 export type MovieSort = 'popularity' | 'rating' | 'newest';
 export type TranscodeStatus = 'none' | 'processing' | 'ready' | 'failed';
 
+// objects below describe responses of the backend API
 export interface UserDto {
   id: number;
   email: string;
@@ -45,6 +46,7 @@ export interface SubscriptionDto {
 }
 
 export interface MovieDto {
+  isHidden: boolean;
   id: number;
   title: string;
   originalTitle: string;
@@ -201,6 +203,25 @@ export interface MessageDto {
 
 export interface CheckoutResponseDto {
   checkoutUrl: string;
+}
+
+export interface RefundDto {
+  amount: number;
+  currency: string;
+}
+
+/** Result of confirming a payment; `refund` is set when a plan switch returned unused money. */
+export interface PaymentCompletedDto extends MessageDto {
+  refund: RefundDto | null;
+}
+
+/** What a plan switch will refund and charge, shown before the user confirms. */
+export interface SwitchPreviewDto {
+  active: boolean;
+  current: { tier: SubscriptionTier; period: SubscriptionPeriod; endsAt: string | null } | null;
+  refund: (RefundDto & { remainingDays: number }) | null;
+  newPrice: number;
+  currency: string;
 }
 
 export interface MovieFilters {

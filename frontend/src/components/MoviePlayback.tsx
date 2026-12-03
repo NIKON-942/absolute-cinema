@@ -11,6 +11,7 @@ import { Spinner } from '@/components/Spinner';
 import { EmptyState } from '@/components/EmptyState';
 import { Modal } from '@/components/Modal';
 import { resolveMediaUrl, streamUrl } from '@/utils/url';
+import { ensureStreamToken } from '@/utils/streamToken';
 import { getDeviceId, limitsForTier, qualityRank } from '@/utils/plans';
 import type { MovieDto, Quality } from '@/types';
 
@@ -19,6 +20,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
   const movieId = initialMovie.id;
   const { t } = useLanguage();
   const { user, isAuthenticated } = useAuth();
+  // ---- state of the player block ----
   const [movie, setMovie] = useState(initialMovie);
   const [started, setStarted] = useState(() => autoPlay && Boolean(user?.hasActiveSubscription));
   const [streamForbidden, setStreamForbidden] = useState(false);
@@ -29,6 +31,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
 
   const { maxQuality } = limitsForTier(user?.activeSubscription?.tier);
   const qualities = movie?.availableQualities ?? [];
+  // qualities that the movie has, sorted from low to high
   const allowedQualities = useMemo(
     () =>
       // Sort along the quality ladder — the movie's own order is arbitrary
@@ -73,9 +76,10 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
   const deviceId = getDeviceId();
   const heartbeatTimer = useRef<number | null>(null);
   const deviceLimitHit = useRef(false);
-  const playbackId = useRef(`play-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const playbackId = useRef(`play-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`);
   const playbackRecorded = useRef(false);
 
+  // stops sending the device heartbeat
   const stopHeartbeat = useCallback(() => {
     if (!started) return;
     devicesService.end(deviceId);
@@ -102,7 +106,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
             setDeviceLimit(true);
           }
         });
-        beat();
+        void beat();
         heartbeatTimer.current = window.setInterval(beat, 60_000);
       } else {
         stopHeartbeat();
@@ -129,7 +133,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
    *  transient errors. */
   const probeStream = async () => {
     try {
-      const res = await fetch(streamUrl(movieId, quality), { method: 'GET', headers: { Range: 'bytes=0-1' } });
+      const res = await fetch(streamUrl(movieId, quality, await ensureStreamToken()), { method: 'GET', headers: { Range: 'bytes=0-1' } });
       if (res.status === 401 || res.status === 403) {
         setStreamForbidden(true);
       } else if (res.status === 402) {

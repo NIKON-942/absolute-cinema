@@ -5,24 +5,42 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
 import { paymentsService } from '@/services/paymentsService';
+import type { CancelledCheckoutDto } from '@/services/paymentsService';
 import { errorStatusKey, extractServerMessage } from '@/services/api';
 import { Spinner } from '@/components/Spinner';
 import { EmptyState } from '@/components/EmptyState';
+import { Modal } from '@/components/Modal';
 import { formatDate, formatPrice } from '@/utils/format';
-import type { PlanDto, SubscriptionPeriod, SubscriptionTier } from '@/types';
+import type { PlanDto, SubscriptionPeriod, SubscriptionTier, SwitchPreviewDto } from '@/types';
 
 const TIER_ORDER: SubscriptionTier[] = ['basic', 'plus', 'premium'];
+// billing periods
 const PERIODS: SubscriptionPeriod[] = ['monthly', 'yearly'];
 const FEATURE_COUNT = 4;
 
+/** Plans page: monthly/yearly price, buying, switching and cancel of the subscription. */
 export default function SubscriptionPlans() {
   const { t } = useLanguage();
   const { user, isAuthenticated } = useAuth();
   const { error: errorToast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  // order id from ?retry= after a failed or cancelled payment
   const retryId = searchParams.get('retry');
   const [retrying, setRetrying] = useState(false);
+  const [returnedOrder, setReturnedOrder] = useState<CancelledCheckoutDto | null>(null);
+  useEffect(() => {
+    let ignore = false;
+    setReturnedOrder(null);
+    if (retryId && isAuthenticated) {
+      // Returning from hosted Checkout cancels that order; retry stays explicit.
+      paymentsService.cancel(retryId).then(order => { if (!ignore) setReturnedOrder(order); })
+        .catch(err => { if (!ignore) errorToast(extractServerMessage(err) ?? t(errorStatusKey(err))); });
+    }
+    return () => { ignore = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryId, isAuthenticated]);
+  // tries to pay again after a failed payment
   const retry = async () => {
     if (!retryId) return;
     setRetrying(true);
@@ -38,10 +56,13 @@ export default function SubscriptionPlans() {
   const [loadError, setLoadError] = useState(false);
   const [period, setPeriod] = useState<SubscriptionPeriod>('monthly');
   const [busyTier, setBusyTier] = useState<SubscriptionTier | null>(null);
+  /** Plan switch waiting for the user's confirmation of the refund and the new price. */
+  const [switchTarget, setSwitchTarget] = useState<{ tier: SubscriptionTier; period: SubscriptionPeriod; preview: SwitchPreviewDto } | null>(null);
 
   const activeSub = user?.activeSubscription ?? null;
   const hasActive = Boolean(user?.hasActiveSubscription && activeSub?.status === 'active');
 
+  // loads the plans
   const load = () => {
     setLoadError(false);
     paymentsService
@@ -56,16 +77,33 @@ export default function SubscriptionPlans() {
   const savingsPercent = (plan: PlanDto): number =>
     Math.max(0, Math.round((1 - plan.yearlyPrice / (plan.monthlyPrice * 12)) * 100));
 
-  const checkout = async (tier: SubscriptionTier) => {
+  // creates an order; in mock mode opens our fake payment page, otherwise goes to Stripe
+  const startCheckout = async (tier: SubscriptionTier, chosenPeriod: SubscriptionPeriod = period) => {
     setBusyTier(tier);
     try {
-      const { checkoutUrl } = await paymentsService.checkout(tier, period);
+      const { checkoutUrl } = await paymentsService.checkout(tier, chosenPeriod);
       if (checkoutUrl.startsWith('/mock-checkout')) {
-        const price = period === 'monthly' ? plans?.find((p) => p.tier === tier)?.monthlyPrice : plans?.find((p) => p.tier === tier)?.yearlyPrice;
-        navigate(checkoutUrl, { state: { tier, period, price } });
+        const plan = plans?.find((p) => p.tier === tier);
+        const price = chosenPeriod === 'monthly' ? plan?.monthlyPrice : plan?.yearlyPrice;
+        navigate(checkoutUrl, { state: { tier, period: chosenPeriod, price } });
       } else {
         window.location.href = checkoutUrl;
       }
+    } catch (err) {
+      errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
+    } finally {
+      setBusyTier(null);
+    }
+  };
+
+  /** With an active subscription the refund for its unused part is shown first. */
+  const checkout = async (tier: SubscriptionTier) => {
+    if (!hasActive) return startCheckout(tier);
+    setBusyTier(tier);
+    try {
+      const preview = await paymentsService.switchPreview(tier, period);
+      if (preview.active) setSwitchTarget({ tier, period, preview });
+      else await startCheckout(tier);
     } catch (err) {
       errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
     } finally {
@@ -81,12 +119,18 @@ export default function SubscriptionPlans() {
       </header>
 
       {/* current subscription notice */}
-      {retryId && isAuthenticated && (
+      {retryId && isAuthenticated && returnedOrder && (
         <div className="mb-6 text-center">
+          <p role="status" className="mb-3 text-sm text-cinema-muted">
+            {t(returnedOrder.status === 'paid' ? 'checkout.alreadyPaid' : returnedOrder.cancellationReason === 'expired'
+              ? 'checkout.expired' : returnedOrder.status === 'failed' ? 'checkout.failed' : 'checkout.cancelledText')}
+          </p>
+          {returnedOrder.canRetry ? (
           <button type="button" onClick={() => void retry()} disabled={retrying}
             className="rounded-xl border border-cinema-border px-5 py-3 font-bold disabled:opacity-50">
             {t('checkout.retryPayment')}
           </button>
+          ) : returnedOrder.status !== 'paid' && <p className="text-sm text-cinema-muted">{t('checkout.retryUnavailable')}</p>}
         </div>
       )}
       {hasActive && activeSub && (
@@ -147,7 +191,7 @@ export default function SubscriptionPlans() {
             if (!plan) return null;
             const price = period === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
             const isPopular = tier === 'plus';
-            const isCurrent = hasActive && activeSub?.tier === tier;
+            const isCurrent = hasActive && activeSub?.tier === tier && activeSub.period === period;
             const busy = busyTier === tier;
 
             return (
@@ -235,6 +279,52 @@ export default function SubscriptionPlans() {
       {hasActive && plans != null && (
         <p className="mx-auto mt-8 max-w-xl text-center text-xs text-cinema-muted">{t('plans.activeNotice')}</p>
       )}
+      <Modal
+        open={switchTarget !== null}
+        title={t('plans.switch.title')}
+        onClose={() => setSwitchTarget(null)}
+        footer={
+          <>
+            <button type="button" onClick={() => setSwitchTarget(null)} className="cursor-pointer rounded-xl border border-cinema-border px-5 py-2.5 text-sm font-bold">
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = switchTarget;
+                setSwitchTarget(null);
+                if (target) void startCheckout(target.tier, target.period);
+              }}
+              className="cursor-pointer rounded-xl bg-cinema-amber px-5 py-2.5 text-sm font-bold text-cinema-ink hover:shadow-glow"
+            >
+              {t('plans.switch.confirm')}
+            </button>
+          </>
+        }
+      >
+        {switchTarget?.preview.current && (
+          <div className="space-y-3 text-sm text-cinema-soft">
+            <p>
+              {t('plans.switch.current', {
+                plan: `${t('tier.' + switchTarget.preview.current.tier)} · ${t('sub.period.' + switchTarget.preview.current.period)}`,
+                date: formatDate(switchTarget.preview.current.endsAt),
+              })}
+            </p>
+            <p className="rounded-xl border border-cinema-success/40 bg-cinema-success-surface/30 px-4 py-3 text-cinema-success">
+              {switchTarget.preview.refund
+                ? t('plans.switch.refund', { amount: formatPrice(switchTarget.preview.refund.amount), days: String(switchTarget.preview.refund.remainingDays) })
+                : t('plans.switch.noRefund')}
+            </p>
+            <p>
+              {t('plans.switch.charge', {
+                price: formatPrice(switchTarget.preview.newPrice),
+                plan: `${t('tier.' + switchTarget.tier)} · ${t('sub.period.' + switchTarget.period)}`,
+              })}
+            </p>
+            <p className="text-xs text-cinema-muted">{t('plans.switch.note')}</p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

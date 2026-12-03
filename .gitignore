@@ -22,3 +22,5 @@ backend/storage/masters/*
 uploads/
 
 docs/
+cw/
+output/
