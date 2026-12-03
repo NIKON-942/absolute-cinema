@@ -1,8 +1,15 @@
+// a loop instead of /\/+$/, which backtracks on long runs of slashes
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (value[end - 1] === '/') end--;
+  return value.slice(0, end);
+}
+
 /** CLIENT_URL may list several origins separated by commas (CORS); links use the first one. */
 export function clientOrigins(): string[] {
   const list = (process.env.CLIENT_URL ?? '')
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
+    .map((o) => withoutTrailingSlashes(o.trim()))
     .filter(Boolean);
   return list.length ? list : ['http://localhost:5173'];
 }

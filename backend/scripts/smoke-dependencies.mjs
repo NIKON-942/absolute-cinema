@@ -9,14 +9,14 @@ import bcrypt from 'bcrypt';
 import nodemailer from 'nodemailer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
-import { smokeApiUrl } from './smoke-api.mjs';
+import { smokeApiUrl, STACK_API } from './smoke-api.mjs';
 assert.equal(process.env.ALLOW_SMOKE_FIXTURES, 'true', 'An isolated CI database is required');
 const group = process.env.SMOKE_GROUP ?? 'all';
 assert.ok(['all', 'dependencies', 'images', 'video'].includes(group), 'Invalid SMOKE_GROUP');
 const checkDependencies = group === 'all' || group === 'dependencies';
 const checkImages = group === 'all' || group === 'images';
 const checkVideo = group === 'all' || group === 'video';
-const base = smokeApiUrl('http://backend:4000/api');
+const base = smokeApiUrl(STACK_API);
 if (checkDependencies) {
     // Accounts created before bcrypt 6 may use the older $2a$ prefix. For passwords
     // under 72 bytes it yields the same digest as $2b$, so no stored hash is needed here.

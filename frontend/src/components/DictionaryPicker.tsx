@@ -105,7 +105,9 @@ export function DictionaryPicker({ id, label, dictionary, selected, onChange, mu
   };
 
   return (
-    <div onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    // only collects events bubbling from the controls inside
+    <div role="presentation"
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
       onKeyDown={event => {
         if (event.key === 'Escape' && open) {
           event.preventDefault();
