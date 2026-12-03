@@ -76,7 +76,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
   const deviceId = getDeviceId();
   const heartbeatTimer = useRef<number | null>(null);
   const deviceLimitHit = useRef(false);
-  const playbackId = useRef(`play-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const playbackId = useRef(`play-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`);
   const playbackRecorded = useRef(false);
 
   // stops sending the device heartbeat
@@ -106,7 +106,7 @@ export function MoviePlayback({ initialMovie, autoPlay = false }: { initialMovie
             setDeviceLimit(true);
           }
         });
-        beat();
+        void beat();
         heartbeatTimer.current = window.setInterval(beat, 60_000);
       } else {
         stopHeartbeat();

@@ -5,8 +5,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-assert.equal(process.env.ALLOW_SMOKE_FIXTURES, 'true', 'Use an isolated test database');
-assert.equal(process.env.DB_NAME, 'cinema_review', 'Never run these fixtures on an application database');
+// Checked while the file loads, so no test or hook can ever run against another database.
+if (process.env.ALLOW_SMOKE_FIXTURES !== 'true') throw new Error('Use an isolated test database');
+if (process.env.DB_NAME !== 'cinema_review') throw new Error('Never run these fixtures on an application database');
 const require = createRequire(import.meta.url);
 require('reflect-metadata');
 const { AppDataSource: db } = require('../dist/database/data-source.js');

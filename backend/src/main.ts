@@ -80,4 +80,4 @@ async function bootstrap(): Promise<void> {
   console.log(`AbsoluteCinema API listening on http://localhost:${port}/api`);
 }
 
-bootstrap();
+void bootstrap();

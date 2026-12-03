@@ -11,6 +11,9 @@ interface ModalProps {
   wide?: boolean;
 }
 
+/** Ref for the first field of a dialog: focuses it as soon as it appears. */
+export const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
 /** Simple modal window with title, content and footer. Closes on Escape. */
 export function Modal({ open, title, onClose, children, footer, wide }: ModalProps) {
   const { t } = useLanguage();
@@ -32,6 +35,7 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
 
   return (
     <div
+      role="presentation"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm sm:items-center"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();

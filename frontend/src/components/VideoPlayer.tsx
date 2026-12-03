@@ -46,7 +46,7 @@ function PlayerSheet({ title, onClose, children, target }: {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="media-surface fixed inset-x-0 bottom-0 top-auto m-0 max-h-[80dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-cinema-border bg-cinema-panel p-0 text-cinema-text shadow-card backdrop:bg-black/60"
     >
-      <div className="px-4 pt-3" onClick={(e) => e.stopPropagation()}>
+      <div className="px-4 pt-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="text-base font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-cinema-card"><X size={20} aria-hidden="true" className="inline-block shrink-0 align-middle" /></button>

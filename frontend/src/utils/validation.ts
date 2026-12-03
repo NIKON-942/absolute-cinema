@@ -1,6 +1,6 @@
 /** Client-side form validation helpers shared by the auth and profile forms. */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]{2,}$/;
 
 /** РГР2 FR-2: at least eight characters; bcrypt accepts up to 72 UTF-8 bytes. */
 

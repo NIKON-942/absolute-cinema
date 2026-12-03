@@ -31,7 +31,7 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const [pop, fresh, genres] = await Promise.all([
           mediaService.list({ sort: 'popularity', limit: 14, page: 1 }),

@@ -104,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Refresh the session on mount when a token exists.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    void (async () => {
       const stored = localStorage.getItem(TOKEN_KEY);
       if (!stored) {
         setLoading(false);

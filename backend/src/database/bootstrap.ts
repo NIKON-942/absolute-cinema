@@ -26,7 +26,7 @@ async function main(): Promise<void> {
             throw new Error('Assign an active head administrator explicitly: node dist/database/promote-head-admin.js --email existing-admin@example.com');
           }
           const password = process.env.INITIAL_ADMIN_PASSWORD ?? '';
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 16) {
+          if (!/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(email) || password.length < 16) {
             throw new Error('First deployment requires INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD (16+ characters)');
           }
           // Never promote an existing viewer simply because an email matches.

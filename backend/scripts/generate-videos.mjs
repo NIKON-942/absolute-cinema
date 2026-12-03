@@ -23,7 +23,7 @@ const postersDir = join(root, 'storage', 'posters');
 for (const d of [mastersDir, videosDir, postersDir]) mkdirSync(d, { recursive: true });
 
 const slugify = (s) =>
-  s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const ffmpeg = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 const ffprobe = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';

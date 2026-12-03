@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { Repository } from 'typeorm';
 import { MovieEntity, TranscodeStatusEnum } from './entities/movie.entity';
-import { MASTERS_DIR, VIDEOS_DIR } from './media.constants';
+import { MASTERS_DIR, slugify, VIDEOS_DIR } from './media.constants';
 import { canCopyVideo, prepareWebAudio, probeMedia, renderWebVideo } from './media-processing';
 import type { MediaProbe, ProcessingProgress } from './media-processing';
 import { downloadRemoteSource } from './remote-source';
@@ -145,7 +145,7 @@ export class TranscodeService implements OnModuleInit {
         await prepareWebAudio(input, audio, meta, seconds => report(audioWeight * (meta.duration ? Math.min(1, seconds / meta.duration) : 0)));
         done = audioWeight; report(done);
       }
-      const base = `${movieId}-${randomUUID()}-${movie.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100)}`;
+      const base = `${movieId}-${randomUUID()}-${slugify(movie.title).slice(0, 100)}`;
       const rendered: Array<{ quality: Quality; file: string }> = [];
       for (const [index, target] of targets.entries()) {
         const rendition = info.renditions[index]; info.phase = 'converting'; info.currentQuality = target.quality; rendition.state = 'converting';

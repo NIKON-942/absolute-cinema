@@ -16,7 +16,7 @@ import type { MovieVisibility } from '@/services/adminService';
 import { errorStatusKey, extractServerMessage } from '@/services/api';
 import { AdminTable } from '@/components/AdminTable';
 import type { Column } from '@/components/AdminTable';
-import { Modal } from '@/components/Modal';
+import { focusOnMount, Modal } from '@/components/Modal';
 import { AutoTextarea } from '@/components/AutoTextarea';
 import { ImageField } from '@/components/ImageField';
 import { DictionaryPicker, useMovieDictionary } from '@/components/DictionaryPicker';
@@ -976,7 +976,7 @@ function GenresTab() {
           <label htmlFor="genre-name" className={labelClass}>
             {t('admin.genres.name')}
           </label>
-          <input id="genre-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+          <input id="genre-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
         </form>
       </Modal>
 
@@ -1144,7 +1144,7 @@ function DictionaryTab({
           <label htmlFor="dict-name" className={labelClass}>
             {t(`${i18nPrefix}.name`)}
           </label>
-          <input id="dict-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+          <input id="dict-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
         </form>
       </Modal>
 
@@ -1317,7 +1317,7 @@ function ActorsTab() {
             <label htmlFor="actor-name" className={labelClass}>
               {t('admin.actors.name')}
             </label>
-            <input id="actor-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required autoFocus />
+            <input id="actor-name" type="text" maxLength={255} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} required ref={focusOnMount} />
           </div>
           <ImageField id="actor-photo" label={t('admin.actors.photo')} value={photoUrl} file={photoFile}
             onFileChange={setPhotoFile} onUrlChange={setPhotoUrl} disabled={saving} />
