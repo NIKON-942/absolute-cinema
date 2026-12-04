@@ -230,6 +230,7 @@ export const uk: Record<string, string> = {
   'auth.oauth.toLogin': 'До сторінки входу',
   'auth.expiredNotice': 'Сесію завершено. Увійдіть, будь ласка, знову.',
   'auth.blockedAccount': 'Цей акаунт заблоковано адміністратором.',
+  'auth.loginLocked': 'Після п’яти невдалих спроб вхід заблоковано на одну годину.',
   'auth.validation.emailRequired': "Вкажіть електронну пошту",
   'auth.validation.emailInvalid': 'Некоректна електронна пошта',
   'auth.validation.passwordRequired': 'Вкажіть пароль',

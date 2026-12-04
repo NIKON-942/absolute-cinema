@@ -230,6 +230,7 @@ export const en: Record<string, string> = {
   'auth.oauth.toLogin': 'Back to login',
   'auth.expiredNotice': 'Your session has expired. Please log in again.',
   'auth.blockedAccount': 'This account has been blocked by an administrator.',
+  'auth.loginLocked': 'Sign-in is locked for one hour after five failed attempts.',
   'auth.validation.emailRequired': 'Email is required',
   'auth.validation.emailInvalid': 'Enter a valid email address',
   'auth.validation.passwordRequired': 'Password is required',

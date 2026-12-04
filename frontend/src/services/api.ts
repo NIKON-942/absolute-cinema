@@ -70,6 +70,15 @@ export function errorStatusKey(err: unknown): string {
   return 'errors.unknown';
 }
 
+/** Why a sign-in was refused: temporary lock after wrong passwords or a block by an administrator. */
+export function loginRefusalKey(err: unknown): string | null {
+  if (!axios.isAxiosError(err)) return null;
+  const code = (err.response?.data as { code?: string } | undefined)?.code;
+  if (code === 'LOGIN_LOCKED') return 'auth.loginLocked';
+  if (code === 'ACCOUNT_BLOCKED') return 'auth.blockedAccount';
+  return null;
+}
+
 export function isAxiosStatus(err: unknown, status: number): boolean {
   return axios.isAxiosError(err) && err.response?.status === status;
 }

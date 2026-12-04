@@ -227,3 +227,12 @@ test('OAuth destinations stay internal and the code exchange sends the browser c
   assert.equal(calls[0][0], '/auth/google/exchange'); assert.equal(calls[0][1].code, 'short-lived-code'); assert.equal(calls[0][2].withCredentials, true);
   assert.equal(calls[1][0], '/auth/google/link'); assert.equal(calls[1][2].withCredentials, true);
 });
+
+test('a temporary sign-in lock is not reported as a block by an administrator', () => {
+  const { loginRefusalKey } = evaluate('../src/services/api.ts', { axios, '@/utils/url': { API_BASE: '/api' } });
+  const refused = code => loginRefusalKey(new axios.AxiosError('refused', 'ERR', undefined, undefined, { status: 403, data: { code } }));
+  assert.equal(refused('LOGIN_LOCKED'), 'auth.loginLocked');
+  assert.equal(refused('ACCOUNT_BLOCKED'), 'auth.blockedAccount');
+  assert.equal(refused(undefined), null);
+  assert.equal(loginRefusalKey(new Error('other')), null);
+});

@@ -5,7 +5,7 @@ import { safeReturnTo } from '@/utils/authReturn';
 import { useLanguage } from '@/context/LanguageContext';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/context/ToastContext';
-import { errorStatusKey, extractServerMessage, isAxiosStatus } from '@/services/api';
+import { errorStatusKey, extractServerMessage, loginRefusalKey } from '@/services/api';
 import { AuthShell, GoogleButton, FieldError, authInputClass, authLabelClass, authButtonClass } from '@/components/AuthShell';
 import { Spinner } from '@/components/Spinner';
 import { isValidEmail } from '@/utils/validation';
@@ -26,7 +26,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [submitting, setSubmitting] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   // checks the fields before sending
   const validate = (): boolean => {
@@ -41,16 +41,17 @@ export default function Login() {
   // logs in and goes back to the page the user wanted
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setBlocked(false);
+    setRefusal(null);
     if (!validate()) return;
     setSubmitting(true);
     try {
       await login(email.trim(), password);
       navigate(from, { replace: true });
     } catch (err) {
-      if (isAxiosStatus(err, 403)) {
-        setBlocked(true);
-        errorToast(t('auth.blockedAccount'));
+      const key = loginRefusalKey(err);
+      if (key) {
+        setRefusal(key);
+        errorToast(t(key));
       } else {
         errorToast(extractServerMessage(err) ?? t(errorStatusKey(err)));
       }
@@ -77,9 +78,9 @@ export default function Login() {
           {t('auth.expiredNotice')}
         </div>
       )}
-      {blocked && (
+      {refusal && (
         <div className="mb-4 rounded-xl border border-cinema-red/50 bg-cinema-red/10 px-4 py-3 text-sm text-cinema-error" role="alert">
-          {t('auth.blockedAccount')}
+          {t(refusal)}
         </div>
       )}
 

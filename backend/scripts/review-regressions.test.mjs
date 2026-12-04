@@ -182,6 +182,7 @@ test('fifth failed login locks the account for an hour, including concurrent att
   assert.equal(saved.failedLoginAttempts, 5);
   assert.ok(saved.loginLockedUntil.getTime() > Date.now() + 59 * 60 * 1000);
   await assert.rejects(auth.login({ email: user.email, password: 'abcdefgh' }), /locked/);
+  await assert.rejects(auth.login({ email: user.email, password: 'abcdefgh' }), error => error.getResponse().code === 'LOGIN_LOCKED');
   await repo(UserEntity).update(user.id, { loginLockedUntil: new Date(Date.now() - 1) });
   await auth.login({ email: user.email, password: 'abcdefgh' });
   saved = await repo(UserEntity).findOneByOrFail({ id: user.id });
