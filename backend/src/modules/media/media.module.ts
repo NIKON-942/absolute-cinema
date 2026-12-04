@@ -9,6 +9,7 @@ import { GenreEntity } from './entities/genre.entity';
 import { MovieEntity } from './entities/movie.entity';
 import { RatingEntity } from './entities/rating.entity';
 import { WatchProgressEntity } from './entities/watch-progress.entity';
+import { CatalogCache } from './catalog-cache';
 import { AdminMediaController } from './admin-media.controller';
 import { AdminMediaCatalogController } from './admin-media-catalog.controller';
 import { MediaController } from './media.controller';
@@ -32,7 +33,7 @@ import { UploadsService } from './uploads.service';
     ]),
   ],
   controllers: [UploadsController, MediaController, AdminMediaController, AdminMediaCatalogController],
-  providers: [MediaService, TranscodeService, UploadsService],
-  exports: [MediaService],
+  providers: [MediaService, TranscodeService, UploadsService, CatalogCache],
+  exports: [MediaService, CatalogCache],
 })
 export class MediaModule {}

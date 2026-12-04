@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { MovieEntity } from '../media/entities/movie.entity';
+import { CatalogCache } from '../media/catalog-cache';
 import { MediaService } from '../media/media.service';
 
 /**
@@ -74,6 +75,7 @@ export class RecommendationsService {
     private mediaService: MediaService,
     @InjectRepository(MovieEntity)
     private moviesRepo: Repository<MovieEntity>,
+    private catalogCache: CatalogCache = new CatalogCache(),
   ) {}
 
   /** Recommendations for the user. Without a user, or if the query fails, the fallback list is returned. */
@@ -106,6 +108,11 @@ export class RecommendationsService {
 
   /** Cold-start fallback: blend of most popular and newest releases. */
   private async fallback(userId?: number) {
+    const shared = await this.catalogCache.get('recommendations', () => this.popularAndNewest());
+    return userId ? this.mediaService.personalize(shared, userId) : shared;
+  }
+
+  private async popularAndNewest() {
     const [popular, newest] = await Promise.all([
       this.moviesRepo.find({
         where: { isHidden: false },
@@ -128,6 +135,6 @@ export class RecommendationsService {
         merged.push(m);
       }
     }
-    return Promise.all(merged.slice(0, 12).map((m) => this.mediaService.toDto(m, userId)));
+    return this.mediaService.toDtos(merged.slice(0, 12));
   }
 }

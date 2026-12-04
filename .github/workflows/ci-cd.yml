@@ -175,7 +175,7 @@ jobs:
           dc run --rm --no-deps -e ALLOW_SMOKE_FIXTURES=true -e SMOKE_GROUP=images -e SMOKE_API_URL=http://backend:4000/api \
             -v "$PWD/backend/scripts:/app/scripts:ro" backend node scripts/smoke-dependencies.mjs
           dc run --rm --no-deps -v "$PWD/backend/scripts:/app/scripts:ro" \
-            backend node --test scripts/movie-posters.test.mjs scripts/poster-conversion.test.mjs scripts/uploads.test.mjs
+            backend node --test scripts/catalog-cache.test.mjs scripts/movie-posters.test.mjs scripts/poster-conversion.test.mjs scripts/uploads.test.mjs
       - name: Check FFmpeg processing and video upload
         if: needs.changes.outputs.video == 'true'
         shell: bash
