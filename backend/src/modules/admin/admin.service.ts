@@ -22,7 +22,10 @@ export class AdminService {
 
   /** Collects totals, top movies, genres and revenue for the last `days` days. */
   async analytics(days = 30) {
-    const periodTo = new Date();
+    // Events are stamped by the database clock with microseconds, so the period ends
+    // by the same clock, one millisecond later to cover the digits a Date drops.
+    const [{ now }] = await this.moviesRepo.query(`SELECT clock_timestamp() + interval '1 millisecond' AS now`);
+    const periodTo = new Date(now);
     const interval = new Date(periodTo.getTime() - days * 24 * 60 * 60 * 1000);
 
     const [totalUsers, totalMovies, activeSubscriptions] = await Promise.all([
