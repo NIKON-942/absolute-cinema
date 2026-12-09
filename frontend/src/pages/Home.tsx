@@ -33,13 +33,13 @@ export default function Home() {
     let cancelled = false;
     void (async () => {
       try {
-        const [pop, fresh, genres] = await Promise.all([
-          mediaService.list({ sort: 'popularity', limit: 14, page: 1 }),
+        // The banner depends only on the popular list, so it does not wait for the others.
+        const [, fresh, genres] = await Promise.all([
+          mediaService.list({ sort: 'popularity', limit: 14, page: 1 }).then(pop => { if (!cancelled) setPopular(pop.items); }),
           mediaService.list({ sort: 'newest', limit: 14, page: 1 }),
           mediaService.genres(),
         ]);
         if (cancelled) return;
-        setPopular(pop.items);
         setNewest(fresh.items);
 
         // one carousel per genre (up to 4 genres)
@@ -131,16 +131,20 @@ export default function Home() {
     createdAt: '',
   }));
 
+  // The placeholder and the loaded banner share one height, so the rows below do not jump.
+  const heroHeight = 'min-h-[44rem] sm:min-h-[32rem]';
+
   return (
     <div className="pb-10">
       {/* hero banner */}
       {hero ? (
-        <section className="media-surface relative mb-10 overflow-hidden bg-cinema-black text-cinema-text">
+        <section className={`media-surface relative mb-10 flex flex-col justify-end overflow-hidden bg-cinema-black text-cinema-text ${heroHeight}`}>
           <div className="absolute inset-0">
             {hero.posterUrl ? (
               <img
                 src={resolveMediaUrl(hero.posterUrl)}
                 alt=""
+                fetchPriority="high"
                 className="h-full w-full scale-110 object-cover object-top opacity-40 blur-sm"
               />
             ) : (
@@ -149,17 +153,17 @@ export default function Home() {
             <div className="absolute inset-0 bg-gradient-to-t from-cinema-black via-cinema-black/70 to-cinema-black/30" />
             <div className="absolute inset-0 bg-gradient-to-r from-cinema-black via-transparent to-transparent" />
           </div>
-          <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-16 sm:flex-row sm:items-end sm:py-24">
+          <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-16 sm:flex-row sm:items-end sm:py-24">
             <div className="w-36 shrink-0 overflow-hidden rounded-xl border border-cinema-border shadow-card sm:w-48">
               {hero.posterUrl ? (
-                <img src={resolveMediaUrl(hero.posterUrl)} alt={hero.title} className="aspect-[2/3] w-full object-cover" />
+                <img src={resolveMediaUrl(hero.posterUrl)} alt={hero.title} width={192} height={288} fetchPriority="high" className="aspect-[2/3] h-auto w-full object-cover" />
               ) : (
                 <div className={`flex aspect-[2/3] items-center justify-center bg-gradient-to-br text-4xl ${posterGradient(hero.id)}`}><Clapperboard size={40} aria-hidden="true" className="shrink-0" /></div>
               )}
             </div>
             <div className="max-w-xl">
               <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-cinema-accent">{t('home.featured')}</p>
-              <h1 className="mb-3 text-3xl font-extrabold text-cinema-strong sm:text-5xl">{hero.title}</h1>
+              <h1 className="mb-3 line-clamp-2 text-3xl font-extrabold text-cinema-strong sm:text-5xl">{hero.title}</h1>
               <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-cinema-soft">
                 {hero.year > 0 && <span>{hero.year}</span>}
                 {hero.averageRating > 0 && <span className="font-bold text-cinema-accent"><Star size={14} aria-hidden="true" className="inline-block shrink-0 align-middle" /> {hero.averageRating.toFixed(1)}</span>}
@@ -187,11 +191,11 @@ export default function Home() {
             </div>
           </div>
         </section>
-      ) : (
-        <div className="mx-auto max-w-7xl px-4 pt-16">
+      ) : popular === null ? (
+        <div className={`mb-10 flex flex-col justify-center bg-cinema-panel/40 ${heroHeight}`}>
           <LoadingBlock />
         </div>
-      )}
+      ) : null}
 
       <div className="mx-auto max-w-7xl px-4">
         {/* continue watching (auth) */}

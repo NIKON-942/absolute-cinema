@@ -26,6 +26,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { MASTERS_DIR } from './media.constants';
+import { CatalogCacheInvalidator } from './catalog-cache';
 import { MediaService } from './media.service';
 import { movieInput } from './media-input';
 import { discardImage, imageUploadOptions, storeImage } from './image-upload';
@@ -53,6 +54,7 @@ const videoFilter = (_req: any, file: Express.Multer.File, cb: any) => {
 /** Admin endpoints to create and edit movies, upload video and manage genres, actors, countries and directors. */
 @Controller('media')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UseInterceptors(CatalogCacheInvalidator)
 export class AdminMediaController {
   constructor(private mediaService: MediaService) {}
 

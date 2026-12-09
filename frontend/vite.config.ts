@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { privacyPage } from './scripts/privacy-page.mjs';
+import { preloadFonts } from './scripts/preload-fonts.mjs';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
-  plugins: [react(), privacyPage()],
+  plugins: [react(), privacyPage(), preloadFonts()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

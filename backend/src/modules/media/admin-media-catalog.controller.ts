@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, Patch, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseIntPipe, Patch, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { IsBoolean } from 'class-validator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { CatalogCacheInvalidator } from './catalog-cache';
 import { MediaService } from './media.service';
 
 class MovieVisibilityDto {
@@ -14,6 +15,7 @@ class MovieVisibilityDto {
 @Controller('admin/media')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
+@UseInterceptors(CatalogCacheInvalidator)
 export class AdminMediaCatalogController {
   constructor(private mediaService: MediaService) {}
 

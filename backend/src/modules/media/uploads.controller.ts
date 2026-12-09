@@ -1,15 +1,17 @@
-import { Body, Controller, Delete, Get, Head, Headers, HttpCode, HttpException, Options, Param, ParseIntPipe, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Head, Headers, HttpCode, HttpException, Options, Param, ParseIntPipe, Patch, Post, Req, Res, UseGuards, UseInterceptors } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { currentUserId } from '../../common/helpers/request-user';
+import { CatalogCacheInvalidator } from './catalog-cache';
 import { MAX_UPLOAD_SIZE, UploadsService } from './uploads.service';
 
 /** Resumable upload of big video files (tus protocol): the file is sent in chunks. */
 @Controller('media/uploads')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
+@UseInterceptors(CatalogCacheInvalidator)
 export class UploadsController {
   constructor(private uploads: UploadsService) {}
   // adds tus headers to the response

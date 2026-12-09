@@ -124,8 +124,8 @@ export class AuthService {
       return { user };
     });
     if (!result.user) {
-      if (result.error === 'blocked') throw new ForbiddenException('Account is blocked');
-      if (result.error === 'locked') throw new ForbiddenException('Sign-in locked for one hour after five failed attempts');
+      if (result.error === 'blocked') throw new ForbiddenException({ code: 'ACCOUNT_BLOCKED', message: 'Account is blocked' });
+      if (result.error === 'locked') throw new ForbiddenException({ code: 'LOGIN_LOCKED', message: 'Sign-in locked for one hour after five failed attempts' });
       throw new UnauthorizedException('Invalid credentials');
     }
     const user = result.user;

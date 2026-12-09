@@ -92,7 +92,7 @@ export const uk: Record<string, string> = {
   // ---- головна ----
   'home.featured': 'Рекомендуємо',
   'home.watchNow': 'Дивитися',
-  'home.moreInfo': 'Детальніше',
+  'home.moreInfo': 'Про фільм',
   'home.continueWatching': 'Продовжити перегляд',
   'home.recommendedForYou': 'Рекомендуємо вам',
   'home.recommendedTitle': 'Персональні рекомендації',
@@ -101,6 +101,7 @@ export const uk: Record<string, string> = {
   'home.newReleases': 'Новинки',
 
   // ---- каталог ----
+  'catalog.results': 'Результати',
   'catalog.title': 'Каталог фільмів',
   'catalog.foundCount': 'Знайдено фільмів: {count}',
   'catalog.search': 'Пошук',
@@ -229,6 +230,7 @@ export const uk: Record<string, string> = {
   'auth.oauth.toLogin': 'До сторінки входу',
   'auth.expiredNotice': 'Сесію завершено. Увійдіть, будь ласка, знову.',
   'auth.blockedAccount': 'Цей акаунт заблоковано адміністратором.',
+  'auth.loginLocked': 'Після п’яти невдалих спроб вхід заблоковано на одну годину.',
   'auth.validation.emailRequired': "Вкажіть електронну пошту",
   'auth.validation.emailInvalid': 'Некоректна електронна пошта',
   'auth.validation.passwordRequired': 'Вкажіть пароль',

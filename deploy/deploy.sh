@@ -45,6 +45,8 @@ if [[ -L "$DEPLOY_ROOT/current" ]]; then
 fi
 compose run --rm --no-deps backend node dist/database/run-migrations.js
 compose run --rm --no-deps backend node dist/database/bootstrap.js
+# Optimizes posters uploaded earlier. Repeat runs change nothing.
+compose run --rm --no-deps backend node dist/database/convert-posters.js
 if ! compose up -d --wait --wait-timeout 240; then
   compose ps >&2
   echo 'Deployment failed. Inspect container logs; current release marker was not advanced.' >&2

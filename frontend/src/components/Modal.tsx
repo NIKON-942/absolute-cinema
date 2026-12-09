@@ -60,7 +60,8 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
             </svg>
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
+        {/* relative: hidden inputs scroll with the content, so focusing one cannot shift the whole dialog */}
+        <div className="relative flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         {footer && <div className="flex shrink-0 justify-end gap-3 border-t border-cinema-border px-6 py-4">{footer}</div>}
       </div>
     </div>

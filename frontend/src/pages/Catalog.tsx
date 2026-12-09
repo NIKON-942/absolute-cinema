@@ -133,12 +133,13 @@ export default function Catalog() {
       {/* filter bar */}
       <div className="mb-8 grid grid-cols-2 gap-3 rounded-2xl border border-cinema-border bg-cinema-panel/60 p-4 md:grid-cols-3 lg:grid-cols-6">
         <div className="col-span-2 md:col-span-3 lg:col-span-2">
-          <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.search')}</label>
+          <label htmlFor="catalog-search" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.search')}</label>
           <div className="relative">
             <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-cinema-muted" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" strokeLinecap="round" />
             </svg>
             <input
+              id="catalog-search"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -148,7 +149,7 @@ export default function Catalog() {
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.genre')}</label>
+          <p className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.genre')}</p>
           <details className="relative">
             <summary className={`${inputClass} cursor-pointer`}>{selectedGenreIds.length ? t('catalog.selectedGenres', { count: selectedGenreIds.length }) : t('catalog.allGenres')}</summary>
             <div className="absolute left-0 top-full z-20 mt-2 max-h-72 w-64 overflow-auto rounded-xl border border-cinema-border bg-cinema-panel p-3 shadow-card">
@@ -165,8 +166,9 @@ export default function Catalog() {
         </div>
         <div className="col-span-2 grid grid-cols-2 gap-2">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.yearFrom')}</label>
+            <label htmlFor="catalog-year-from" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.yearFrom')}</label>
             <input
+              id="catalog-year-from"
               type="number"
               min={1900}
               max={2030}
@@ -177,8 +179,9 @@ export default function Catalog() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.yearTo')}</label>
+            <label htmlFor="catalog-year-to" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.yearTo')}</label>
             <input
+              id="catalog-year-to"
               type="number"
               min={1900}
               max={2030}
@@ -190,8 +193,8 @@ export default function Catalog() {
           </div>
         </div>
         <div className="col-span-2 md:col-span-1">
-          <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.country')}</label>
-          <select value={country} onChange={(e) => setParam('country', e.target.value)} className={inputClass}>
+          <label htmlFor="catalog-country" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.country')}</label>
+          <select id="catalog-country" value={country} onChange={(e) => setParam('country', e.target.value)} className={inputClass}>
             <option value="">{t('catalog.anyCountry')}</option>
             {countries.map((c) => (
               <option key={c.id} value={c.name}>{c.name}</option>
@@ -199,8 +202,8 @@ export default function Catalog() {
           </select>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.ageRating')}</label>
-          <select value={ageRating} onChange={(e) => setParam('ageRating', e.target.value)} className={inputClass}>
+          <label htmlFor="catalog-age-rating" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.ageRating')}</label>
+          <select id="catalog-age-rating" value={ageRating} onChange={(e) => setParam('ageRating', e.target.value)} className={inputClass}>
             <option value="">{t('catalog.anyRating')}</option>
             {AGE_RATINGS.map((r) => (
               <option key={r} value={r}>{r}</option>
@@ -208,9 +211,9 @@ export default function Catalog() {
           </select>
         </div>
         <div className="col-span-2 md:col-span-1 lg:col-span-2 lg:col-start-6">
-          <label className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.sort')}</label>
+          <label htmlFor="catalog-sort" className="mb-1 block text-xs font-semibold text-cinema-muted">{t('catalog.sort')}</label>
           <div className="flex gap-2">
-            <select value={sort} onChange={(e) => setParam('sort', e.target.value)} className={inputClass}>
+            <select id="catalog-sort" value={sort} onChange={(e) => setParam('sort', e.target.value)} className={inputClass}>
               <option value="popularity">{t('catalog.sortPopularity')}</option>
               <option value="rating">{t('catalog.sortRating')}</option>
               <option value="newest">{t('catalog.sortNewest')}</option>
@@ -229,6 +232,7 @@ export default function Catalog() {
       </div>
 
       {/* results */}
+      <h2 className="sr-only">{t('catalog.results')}</h2>
       {error ? (
         <EmptyState icon={<TriangleAlert size={40} aria-hidden="true" className="inline-block shrink-0 align-middle" />} title={t('errors.server')} />
       ) : loading ? (

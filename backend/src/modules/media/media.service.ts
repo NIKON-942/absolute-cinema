@@ -30,6 +30,7 @@ import { TranscodeService } from './transcode.service';
 import { validateUploadedVideo } from './upload-validation';
 import { imageReference, removeImageIfUnused } from './image-upload';
 import { movieInput, MovieInput, text, integer } from './media-input';
+import { CatalogCache } from './catalog-cache';
 
 const QUALITY_COLUMNS: Record<VideoQuality, keyof MovieEntity> = {
   '480p': 'video480',
@@ -72,6 +73,22 @@ export interface MovieDto {
   createdAt: string;
 }
 
+export interface MovieFilters {
+  search?: string;
+  genre?: string;
+  genreIds?: number[];
+  year?: string;
+  yearFrom?: string;
+  yearTo?: string;
+  country?: string;
+  ageRating?: string;
+  sort?: string;
+  page: number;
+  limit: number;
+}
+
+type Visibility = 'published' | 'hidden' | 'all';
+
 /** Main service of the catalog: movies, dictionaries, ratings, favorites, progress and streaming. */
 @Injectable()
 export class MediaService {
@@ -91,24 +108,22 @@ export class MediaService {
     @InjectRepository(WatchProgressEntity)
     private progressRepo: Repository<WatchProgressEntity>,
     private transcodeService: TranscodeService,
+    private catalogCache: CatalogCache = new CatalogCache(),
   ) {}
 
   // ---------- catalog ----------
 
   /** Search, filter and sort movies. Hidden ones are not included. */
-  async listMovies(filters: {
-    search?: string;
-    genre?: string;
-    genreIds?: number[];
-    year?: string;
-    yearFrom?: string;
-    yearTo?: string;
-    country?: string;
-    ageRating?: string;
-    sort?: string;
-    page: number;
-    limit: number;
-  }, userId?: number, visibility: 'published' | 'hidden' | 'all' = 'published') {
+  async listMovies(filters: MovieFilters, userId?: number, visibility: Visibility = 'published') {
+    // Admin lists are always fresh. The public list is shared by all viewers,
+    // and the viewer's own rating and favorites are added on top of it.
+    if (visibility !== 'published') return this.queryMovies(filters, userId, visibility);
+    const shared = await this.catalogCache.get(`list:${JSON.stringify(filters)}`,
+      () => this.queryMovies(filters, undefined, visibility));
+    return userId ? { ...shared, items: await this.personalize(shared.items, userId) } : shared;
+  }
+
+  private async queryMovies(filters: MovieFilters, userId: number | undefined, visibility: Visibility) {
     const qb = this.moviesRepo
       .createQueryBuilder('movie')
       .leftJoinAndSelect('movie.genres', 'genre')
@@ -323,6 +338,7 @@ export class MediaService {
       await em.upsert(RatingEntity, { movieId, userId, value }, ['movieId', 'userId']);
       await em.query('INSERT INTO rating_events (movie_id, user_id, value, created_at) VALUES ($1, $2, $3, clock_timestamp())', [movieId, userId, value]);
     });
+    this.catalogCache.clear();
     return {
       averageRating: await this.averageRating(movieId),
       userRating: value,
@@ -338,6 +354,7 @@ export class MediaService {
       const removed = await em.delete(RatingEntity, { movieId, userId });
       if (removed.affected) await em.query('INSERT INTO rating_events (movie_id, user_id, value, created_at) VALUES ($1, $2, NULL, clock_timestamp())', [movieId, userId]);
     });
+    this.catalogCache.clear();
     return {
       averageRating: await this.averageRating(movieId),
       userRating: null,
@@ -572,7 +589,7 @@ export class MediaService {
   async toDtos(movies: MovieEntity[], userId?: number): Promise<MovieDto[]> {
     if (!movies.length) return [];
     const ids = movies.map((m) => m.id);
-    const [averages, ownRatings, favorites] = await Promise.all([
+    const [averages, [ratingById, favoriteIds]] = await Promise.all([
       this.ratingsRepo
         .createQueryBuilder('r')
         .select('r.movieId', 'movieId')
@@ -580,22 +597,32 @@ export class MediaService {
         .where('r.movieId IN (:...ids)', { ids })
         .groupBy('r.movieId')
         .getRawMany<{ movieId: number; avg: string }>(),
-      userId
-        ? this.ratingsRepo.find({ where: { userId, movieId: In(ids) } })
-        : Promise.resolve([]),
-      userId
-        ? this.moviesRepo.query(
-            'SELECT movies_id FROM user_favorites WHERE users_id = $1 AND movies_id = ANY($2::int[])',
-            [userId, ids],
-          ) as Promise<Array<{ movies_id: number }>>
-        : Promise.resolve([]),
+      this.viewerData(ids, userId),
     ]);
     const averageById = new Map(averages.map((r) => [Number(r.movieId), Math.round(Number(r.avg) * 10) / 10]));
-    const ratingById = new Map(ownRatings.map((r) => [r.movieId, r.value]));
-    const favoriteIds = new Set(favorites.map((r) => Number(r.movies_id)));
     return movies.map((movie) =>
       this.buildDto(movie, averageById.get(movie.id) ?? 0, ratingById.get(movie.id) ?? null, favoriteIds.has(movie.id)),
     );
+  }
+
+  /** Copies shared guest DTOs and fills in the viewer's own rating and favorites. */
+  async personalize(items: MovieDto[], userId: number): Promise<MovieDto[]> {
+    if (!items.length) return [];
+    const ids = items.map((m) => m.id);
+    const [ratingById, favoriteIds] = await this.viewerData(ids, userId);
+    return items.map((m) => ({ ...m, userRating: ratingById.get(m.id) ?? null, isFavorite: favoriteIds.has(m.id) }));
+  }
+
+  private async viewerData(ids: number[], userId?: number): Promise<[Map<number, number>, Set<number>]> {
+    if (!userId) return [new Map(), new Set()];
+    const [ownRatings, favorites] = await Promise.all([
+      this.ratingsRepo.find({ where: { userId, movieId: In(ids) } }),
+      this.moviesRepo.query(
+        'SELECT movies_id FROM user_favorites WHERE users_id = $1 AND movies_id = ANY($2::int[])',
+        [userId, ids],
+      ) as Promise<Array<{ movies_id: number }>>,
+    ]);
+    return [new Map(ownRatings.map((r) => [r.movieId, r.value])), new Set(favorites.map((r) => Number(r.movies_id)))];
   }
 
   // puts all movie fields to the DTO object

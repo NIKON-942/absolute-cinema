@@ -4,7 +4,7 @@
     "nameEn": "Mykyta Hubin",
     "email": "hubin.mykyta_ip42@edu.kpi.ua",
     "site": "https://absolutecine.duckdns.org",
-    "updated": "2026-11-03"
+    "updated": "2026-12-04"
   },
   "uk": {
     "title": "Політика конфіденційності",
@@ -51,7 +51,7 @@
         "title": "5. Зовнішні сервіси й доступ до зображень",
         "paragraphs": [
           "Сайт розгортається в Oracle Cloud. Google обробляє вхід у Google-акаунт за власною політикою. За налаштованої пошти SMTP-провайдер отримує адресу одержувача й вміст сервісного листа. Якщо ввімкнено оплату через Stripe, платіжні дані обробляє Stripe; застосунок не зберігає повний номер картки або CVC. У демонстраційному режимі оплата симулюється — не вводьте справжні платіжні дані.",
-          "Для шрифту Inter браузер звертається до Google Fonts. Зображення та трейлери з зовнішніх URL можуть завантажуватися з відповідних сайтів; їхні оператори отримують технічні дані запиту, зокрема IP-адресу. Під час відкриття зовнішнього посилання діють правила того сайту.",
+          "Шрифти інтерфейсу завантажуються з самого сайту. Зображення та трейлери з зовнішніх URL можуть завантажуватися з відповідних сайтів; їхні оператори отримують технічні дані запиту, зокрема IP-адресу. Під час відкриття зовнішнього посилання діють правила того сайту.",
           "Завантажений аватар може бути доступний за прямим посиланням на файл. Не завантажуйте зображення, які містять конфіденційні дані."
         ]
       },
@@ -125,7 +125,7 @@
         "title": "5. External services and image access",
         "paragraphs": [
           "The site is deployed on Oracle Cloud. Google processes Google-account sign-in under its own policy. When email delivery is configured, the SMTP provider receives recipient addresses and service-email content. When Stripe payments are enabled, Stripe processes payment details; the application does not store full card numbers or CVC codes. Demo checkout simulates payment: do not enter real payment details.",
-          "Your browser contacts Google Fonts for the Inter font. Images and trailers supplied as external URLs may load from those sites, whose operators receive technical request data including your IP address. External links are subject to the destination site’s policies.",
+          "Interface fonts are served by the site itself. Images and trailers supplied as external URLs may load from those sites, whose operators receive technical request data including your IP address. External links are subject to the destination site’s policies.",
           "An uploaded avatar may be accessible through its direct file URL. Do not upload images containing confidential information."
         ]
       },

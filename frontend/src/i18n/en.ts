@@ -92,7 +92,7 @@ export const en: Record<string, string> = {
   // ---- home ----
   'home.featured': 'Featured',
   'home.watchNow': 'Watch now',
-  'home.moreInfo': 'More info',
+  'home.moreInfo': 'Movie details',
   'home.continueWatching': 'Continue watching',
   'home.recommendedForYou': 'Recommended for you',
   'home.recommendedTitle': 'Get personal recommendations',
@@ -102,6 +102,7 @@ export const en: Record<string, string> = {
 
   // ---- catalog ----
   'catalog.title': 'Movie catalog',
+  'catalog.results': 'Results',
   'catalog.foundCount': 'Movies found: {count}',
   'catalog.search': 'Search',
   'catalog.searchPlaceholder': 'Enter a movie title…',
@@ -229,6 +230,7 @@ export const en: Record<string, string> = {
   'auth.oauth.toLogin': 'Back to login',
   'auth.expiredNotice': 'Your session has expired. Please log in again.',
   'auth.blockedAccount': 'This account has been blocked by an administrator.',
+  'auth.loginLocked': 'Sign-in is locked for one hour after five failed attempts.',
   'auth.validation.emailRequired': 'Email is required',
   'auth.validation.emailInvalid': 'Enter a valid email address',
   'auth.validation.passwordRequired': 'Password is required',
